@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#7fc0ec">
 <title>Tiang Showcase — edit by berlin</title>
+<meta name="claude:search" content="Interactive 3D showcase of a street pole covered in signs standing in a calm lake under a blue sky. A cinematic camera auto-tours each sign with whip-pan motion blur; play, pause, reset and record a 60 FPS video. Bright daylight, glossy metal and water reflections.">
 <style>
   :root{--safe-b:env(safe-area-inset-bottom,0px);--safe-t:env(safe-area-inset-top,0px)}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -79,8 +80,9 @@ try{Object.defineProperty(window,'createImageBitmap',{value:undefined,configurab
 /* ================= KONFIGURASI ================= */
 const Q = new URLSearchParams(location.search);
 const MODEL_URL = './tiang.glb';
-const BG_URL    = './bg.jpg';
-const DURATION  = Math.min(15, Math.max(12, +Q.get('dur') || 15)); // detik, 12–15
+const BG_URLS   = ['./bg.JPG','./bg.jpg','./bg.jpeg']; // dicoba berurutan (GitHub membedakan huruf besar/kecil)
+const REC_SIZE  = 1080;                 // video persegi 1:1
+const DURATION  = 15;                   // detik
 const PANORAMA_FIX = Q.get('raw') ? false : true;  // true: foto portrait diubah jadi panorama equirect yang horizonnya pas
 const HORIZON   = 0.69;                 // posisi garis cakrawala di bg.jpg (0 atas – 1 bawah)
 const MODEL_OFFSET = new THREE.Vector3(-0.012, 0, 0.022); // pusatkan sumbu tiang ke (0,0)
@@ -152,7 +154,8 @@ function makePano(img, withSun){
   t.mapping=THREE.EquirectangularReflectionMapping; t.colorSpace=THREE.SRGBColorSpace;
   t.anisotropy=4; t.needsUpdate=true; return t;
 }
-function loadImage(url){return new Promise(res=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>res(null);i.src=url})}
+function loadOne(url){return new Promise(res=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>res(null);i.src=url})}
+async function loadImage(urls){for(const u of urls){const i=await loadOne(u);if(i)return i;}return null;}
 
 /* ================= UTIL TEKSTUR ================= */
 function radialTex(){
@@ -437,18 +440,23 @@ const FinalShader={
       if(q.x>0.&&q.x<1.&&q.y>0.&&q.y<1.){vec4 m=texture2D(tMark,q);c.rgb=mix(c.rgb,m.rgb,m.a*.9);}
       gl_FragColor=vec4(c.rgb,1.);}`
 };
+let vw=innerWidth,vh=innerHeight,recSquare=false;
 function layoutMark(){
-  const w=innerWidth,h=innerHeight,wf=clamp(.3*(w>h?.6:1)+(w>h?0:0.04),.18,.36),aspect=640/120;
+  const w=vw,h=vh,sq=w===h,wf=sq?.3:clamp(.3*(w>h?.6:1)+(w>h?0:0.04),.18,.36),aspect=640/120;
   const sx=wf,sy=wf*(w/h)/aspect,mg=.03;
   finalPass.uniforms.uSize.value.set(sx,sy);
   finalPass.uniforms.uPos.value.set(1-mg*.6-sx/2,(mg*.6*(w/h))+sy/2+.004);
 }
 function resize(){
-  const w=innerWidth,h=innerHeight;
-  renderer.setPixelRatio(pixelRatio);renderer.setSize(w,h,false);
+  let w=innerWidth,h=innerHeight,pr=pixelRatio;
+  if(recSquare){const s=Math.min(w,h);w=h=s;pr=REC_SIZE/s+1e-6;
+    canvas.style.cssText='inset:auto;left:50%;top:50%;transform:translate(-50%,-50%);width:'+s+'px;height:'+s+'px';}
+  else canvas.style.cssText='';
+  vw=w;vh=h;
+  renderer.setPixelRatio(pr);renderer.setSize(w,h,false);
   camera.aspect=w/h;camera.updateProjectionMatrix();
-  if(composer){composer.setPixelRatio(pixelRatio);composer.setSize(w,h);blurPass.uniforms.uAsp.value=w/h;layoutMark();}
-  for(const m of motesMats) m.uniforms.uPx.value=h*pixelRatio/(2*tanH);
+  if(composer){composer.setPixelRatio(pr);composer.setSize(w,h);blurPass.uniforms.uAsp.value=w/h;layoutMark();}
+  for(const m of motesMats) m.uniforms.uPx.value=h*pr/(2*tanH);
 }
 const motesMats=[];
 
@@ -488,6 +496,7 @@ function startRecord(){
   if(!window.MediaRecorder||!canvas.captureStream){toast('Browser ini belum mendukung MediaRecorder / captureStream.',6000);return;}
   playing=true;setPlayUI();controls.enabled=false;
   camT=0;lampT=0;cut=true;blendT=1;
+  recSquare=true;resize();   // video persegi 1080×1080
   const mime=pickMime(),stream=canvas.captureStream(60);
   try{rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:16e6}:{videoBitsPerSecond:16e6});}
   catch(e){rec=new MediaRecorder(stream);}
@@ -496,7 +505,7 @@ function startRecord(){
   rec.start(1000);recording=true;recStart=performance.now();
   $('lRec').textContent='Stop';$('bRec').classList.add('rec');$('bPlay').disabled=true;$('bReset').disabled=true;$('recbadge').style.display='block';
 }
-function stopRecord(){if(rec&&rec.state!=='inactive')rec.stop();recording=false;
+function stopRecord(){if(rec&&rec.state!=='inactive')rec.stop();recording=false;recSquare=false;resize();cut=true;
   $('lRec').textContent='Rec 60fps';$('bRec').classList.remove('rec');$('bPlay').disabled=false;$('bReset').disabled=false;$('recbadge').style.display='none';}
 function finishRecord(type){
   const blob=new Blob(chunks,{type}),url=URL.createObjectURL(blob),ext=/mp4/.test(type)?'mp4':'webm',name='tiang-showcase-edit-by-berlin.'+ext;
@@ -509,7 +518,7 @@ $('cls').onclick=()=>{$('modal').style.display='none';$('vid').pause();};
 
 /* ================= LOAD & BANGUN SCENE ================= */
 async function init(){
-  const [bgImg]=await Promise.all([loadImage(BG_URL)]);
+  const [bgImg]=await Promise.all([loadImage(BG_URLS)]);
   if(!bgImg) toast('bg.jpg tidak ditemukan — memakai langit bawaan.',5000);
   let bgTex;
   if(PANORAMA_FIX||!bgImg) bgTex=makePano(bgImg,false);
