@@ -107,7 +107,7 @@ const canvas = $('c');
 const renderer = new THREE.WebGLRenderer({canvas, antialias:false, alpha:false, stencil:false, powerPreference:'high-performance'});
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.08;
+renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.shadowMap.autoUpdate = false;   // model statis → shadow map cukup dirender sekali
@@ -247,13 +247,13 @@ function makeWater(){
         float F=.03+.97*pow(1.-max(dot(N,V),0.),5.);
         vec3 R=reflect(-V,N);R.y=abs(R.y);
         vec3 sky=textureLod(uEnv,eq(normalize(R)),1.5).rgb;
-        vec3 body=mix(vec3(.40,.68,.72),vec3(.55,.80,.82),h0);
+        vec3 body=mix(vec3(.16,.52,.60),vec3(.34,.74,.80),h0);
         vec3 H=normalize(V+uSun);
         float sp=pow(max(dot(N,H),0.),260.)*3.0+pow(max(dot(N,H),0.),40.)*.12;
         float sparkle=step(.985,nz(p*55.+uTime*.6))*.35*smoothstep(.3,.9,max(dot(N,H),0.));
-        vec3 col=mix(body,sky,clamp(F*1.1,0.,1.))+vec3(1.,.95,.82)*(sp+sparkle);
+        vec3 col=mix(body,sky,clamp(F*.85,0.,1.))+vec3(1.,.95,.82)*(sp+sparkle);
         float r=length(vW.xz);
-        float a=(.80+.2*F)*(1.-smoothstep(10.,38.,r));
+        float a=(.78+.2*F)*(1.-smoothstep(5.,24.,r));
         gl_FragColor=vec4(col,a);}`
   });
   const m=new THREE.Mesh(new THREE.PlaneGeometry(90,90),mat);
@@ -356,7 +356,7 @@ function updateLamps(t){
 
 /* ================= SEKUEN KAMERA ================= */
 const SHOT={ // tg: titik sorot (dunia), h/w: tinggi/lebar bingkai, az/el: derajat
-  est:   {tg:[0,.64,0],           h:2.2, w:1.1,az:10, el:5, abs:true},
+  est:   {tg:[0,.66,0],           h:1.95,w:1.0,az:10, el:5, abs:true},
   dana:  {tg:[-.126,.44,.059],    h:.27, w:.27,az:5,  el:2},
   stop:  {tg:[.118,.594,.058],    h:.25, w:.25,az:-14,el:2},
   bird:  {tg:[-.129,.662,.110],   h:.30, w:.30,az:15, el:6},
@@ -440,7 +440,9 @@ const FinalShader={
   vertexShader:BlurShader.vertexShader,
   fragmentShader:`uniform sampler2D tDiffuse,tMark;uniform vec2 uPos,uSize;varying vec2 vUv;
     void main(){vec4 c=texture2D(tDiffuse,vUv);
-      float d=distance(vUv,vec2(.5));c.rgb*=1.-.18*smoothstep(.35,.8,d);
+      float d=distance(vUv,vec2(.5));c.rgb*=1.-.16*smoothstep(.35,.8,d);
+      float lu=dot(c.rgb,vec3(.299,.587,.114));c.rgb=mix(vec3(lu),c.rgb,1.22);           // saturasi
+      c.rgb=clamp((c.rgb-.5)*1.07+.5,0.,1.);                                          // kontras tipis
       vec2 q=(vUv-uPos)/uSize+.5;
       if(q.x>0.&&q.x<1.&&q.y>0.&&q.y<1.){vec4 m=texture2D(tMark,q);c.rgb=mix(c.rgb,m.rgb,m.a*.9);}
       gl_FragColor=vec4(c.rgb,1.);}`
@@ -466,10 +468,12 @@ function resize(){
 const motesMats=[];
 
 /* ================= STATE ================= */
+let bgPhoto=null,bgAsp=.667;
+const _d=new THREE.Vector3();
 let floater=null,reflG=null,reflM=null,floatY=FLOAT_H;
 let playing=true,camT=0,lampT=0,recording=false,cut=true,blendT=1,blendFrom=null;
 let prevTg=new THREE.Vector3(),prevDist=1,prevFov=VFOV,curTg=new THREE.Vector3(0,.6,0);
-let rec=null,chunks=[],recStart=0;
+let rec=null,chunks=[],recStart=0,recCv=null,recCtx=null;
 const initPose=()=>applyPose(seqPose(0),0,false);
 
 function setPlayUI(){
@@ -503,7 +507,8 @@ function startRecord(){
   playing=true;setPlayUI();controls.enabled=false;
   camT=0;lampT=0;cut=true;blendT=1;
   recSquare=true;resize();   // video persegi 1080×1080
-  const mime=pickMime(),stream=canvas.captureStream(60);
+  recCv=document.createElement('canvas');recCv.width=recCv.height=REC_SIZE;recCtx=recCv.getContext('2d');
+  const mime=pickMime(),stream=recCv.captureStream(60);   // 2D canvas 1080×1080 → pasti persegi
   try{rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:16e6}:{videoBitsPerSecond:16e6});}
   catch(e){rec=new MediaRecorder(stream);}
   chunks=[];rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
@@ -526,11 +531,14 @@ $('cls').onclick=()=>{$('modal').style.display='none';$('vid').pause();};
 async function init(){
   const [bgImg]=await Promise.all([loadImage(BG_URLS)]);
   if(!bgImg) toast('bg.jpg tidak ditemukan — memakai langit bawaan.',5000);
-  let bgTex;
-  if(PANORAMA_FIX||!bgImg) bgTex=makePano(bgImg,false);
-  else{bgTex=new THREE.Texture(bgImg);bgTex.mapping=THREE.EquirectangularReflectionMapping;bgTex.colorSpace=THREE.SRGBColorSpace;bgTex.needsUpdate=true;}
+  if(bgImg){ // background tampak = foto asli (tajam, cover-fit, horizon disejajarkan tiap frame); pantulan tetap dari panorama equirect
+    bgPhoto=new THREE.Texture(bgImg);bgPhoto.colorSpace=THREE.SRGBColorSpace;bgPhoto.generateMipmaps=false;
+    bgPhoto.minFilter=bgPhoto.magFilter=THREE.LinearFilter;bgPhoto.wrapS=bgPhoto.wrapT=THREE.ClampToEdgeWrapping;
+    bgPhoto.matrixAutoUpdate=false;bgPhoto.anisotropy=4;bgPhoto.needsUpdate=true;bgAsp=(bgImg.naturalWidth||bgImg.width)/(bgImg.naturalHeight||bgImg.height);
+  }
+  const bgTex=bgPhoto||makePano(null,false);
   const envSrc=makePano(bgImg,true);
-  scene.background=bgTex;scene.backgroundIntensity=1.08;
+  scene.background=bgTex;scene.backgroundIntensity=1.0;
   const pm=new THREE.PMREMGenerator(renderer);
   const envTex=pm.fromEquirectangular(envSrc).texture;pm.dispose();
   scene.environment=envTex;
@@ -617,6 +625,19 @@ async function init(){
   requestAnimationFrame(loop);
 }
 
+/* ================= BACKGROUND FOTO (cover-fit + parallax) ================= */
+function updateBg(){
+  if(!bgPhoto)return;
+  const A=vw/vh,zoom=1.22;let rx,ry;
+  if(A<bgAsp){ry=1/zoom;rx=ry*A/bgAsp;}else{rx=1/zoom;ry=rx*bgAsp/A;}
+  camera.getWorldDirection(_d);
+  const pitch=Math.asin(clamp(_d.y,-1,1)),yaw=Math.atan2(_d.x,-_d.z);
+  const hN=-Math.tan(pitch)/Math.tan(THREE.MathUtils.degToRad(camera.fov/2));   // posisi horizon di layar (ndc)
+  let cy=(1-HORIZON)-((hN+1)/2-.5)*ry;cy=clamp(cy,ry/2,1-ry/2);
+  let cx=.5+yaw*.9;cx=clamp(cx,rx/2,1-rx/2);
+  bgPhoto.matrix.set(rx,0,cx-.5*rx, 0,ry,cy-.5*ry, 0,0,1);
+}
+
 /* ================= LOOP ================= */
 let last=performance.now(),fpsAcc=0,fpsN=0;
 function loop(now){
@@ -627,11 +648,11 @@ function loop(now){
     floater.position.y=floatY;reflG.position.y=2*WATER_Y-floatY;reflM.uniforms.uOff.value=floatY-WATER_Y;}
   // adaptif resolusi (hanya saat tidak merekam)
   if(!recording&&playing){fpsAcc+=dt;fpsN++;
-    if(fpsN>=90){const avg=fpsAcc/fpsN;fpsAcc=0;fpsN=0;if(avg>.024&&pixelRatio>1.1){pixelRatio=Math.max(1,pixelRatio-.25);resize();}}}
+    if(fpsN>=120){const avg=fpsAcc/fpsN;fpsAcc=0;fpsN=0;if(now>6000&&avg>.032&&pixelRatio>1.5){pixelRatio=Math.max(1.5,pixelRatio-.25);resize();}}}
 
   let S;
   if(playing){
-    camT+=dt;lampT+=dt;
+    if(recording){camT=(performance.now()-recStart)/1000;lampT=camT;}else{camT+=dt;lampT+=dt;}
     if(recording){
       const el=(performance.now()-recStart)/1000;$('recbadge').textContent='● REC 0:'+String(Math.floor(el)).padStart(2,'0')+' / 0:'+DURATION;
       if(camT>=DURATION){camT=DURATION;stopRecord();}
@@ -665,7 +686,9 @@ function loop(now){
   blurPass.uniforms.uBreath.value.set(Math.sin(t*.9)*.0012+Math.sin(t*2.3)*.0006,Math.sin(t*.7+1)*.0012,
     Math.sin(t*.55)*.0009,1.008);
 
+  updateBg();
   composer.render(dt);
+  if(recording&&recCtx){const W=canvas.width,H=canvas.height,q=Math.min(W,H);recCtx.drawImage(canvas,(W-q)/2,(H-q)/2,q,q,0,0,REC_SIZE,REC_SIZE);}
 }
 
 addEventListener('resize',resize);addEventListener('orientationchange',()=>setTimeout(resize,250));
