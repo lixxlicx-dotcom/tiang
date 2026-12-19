@@ -81,7 +81,7 @@ try{Object.defineProperty(window,'createImageBitmap',{value:undefined,configurab
 const Q = new URLSearchParams(location.search);
 const MODEL_URL = './tiang.glb';
 const BG_URLS   = ['./bg.JPG','./bg.jpg','./bg.jpeg']; // dicoba berurutan (GitHub membedakan huruf besar/kecil)
-const REC_SIZE  = 1080;                 // video persegi 1:1
+const REC_W = 1080, REC_H = 1620;       // video portrait 2:3, sama dengan rasio foto referensi
 const DURATION  = 15;                   // detik
 const PANORAMA_FIX = Q.get('raw') ? false : true;  // true: foto portrait diubah jadi panorama equirect yang horizonnya pas
 const HORIZON   = 0.69;                 // posisi garis cakrawala di bg.jpg (0 atas – 1 bawah)
@@ -260,8 +260,7 @@ function makeWater(){
         float a=nz(p*2.6+vec2(t*.10,t*.07)),b=nz(p*6.1-vec2(t*.09,-t*.12)),c=nz(p*13.+vec2(-t*.17,t*.09));
         float r=length(p);
         float ring=sin(r*48.-t*2.0)*exp(-r*2.6)*.12+sin(r*26.-t*1.2)*exp(-r*1.3)*.07;
-        float sd0=sdf(p);float shore=sin(sd0*44.-t*1.7)*exp(-max(sd0,0.)*3.2)*.10*step(-.03,sd0);
-        return a*.5+b*.26+c*.1+ring+shore;}
+        return a*.5+b*.26+c*.1+ring;}
       vec2 eq(vec3 d){return vec2(atan(d.z,d.x)*.15915494+.5,asin(clamp(d.y,-1.,1.))*.31830989+.5);}
       void main(){
         vec2 p=vW.xz;float e=.012;float h0=hf(p);
@@ -271,15 +270,12 @@ function makeWater(){
         vec3 R=reflect(-V,N);R.y=abs(R.y);
         vec3 sky=textureLod(uEnv,eq(normalize(R)),1.5).rgb;
         vec3 body=mix(vec3(.16,.52,.60),vec3(.34,.74,.80),h0);
-        float sd=sdf(p);
-        body=mix(body,vec3(.20,.56,.40),exp(-max(sd,0.)*4.5)*.55);
-        float foam=smoothstep(.07,0.,abs(sd-.012))*(.55+.45*nz(p*28.+uTime*.7))*.55;
         vec3 H=normalize(V+uSun);
         float sp=pow(max(dot(N,H),0.),260.)*3.0+pow(max(dot(N,H),0.),40.)*.12;
         float sparkle=step(.985,nz(p*55.+uTime*.6))*.35*smoothstep(.3,.9,max(dot(N,H),0.));
-        vec3 col=mix(body,sky,clamp(F*.85,0.,1.))+vec3(1.,.95,.82)*(sp+sparkle)+vec3(.95,1.,1.)*foam;
+        vec3 col=mix(body,sky,clamp(F*.85,0.,1.))+vec3(1.,.95,.82)*(sp+sparkle);
         float r=length(vW.xz);
-        float a=(.78+.2*F)*(1.-smoothstep(5.,24.,r));
+        float a=(.78+.2*F)*(1.-smoothstep(1.2,7.,r));
         gl_FragColor=vec4(col,a);}`
   });
   const m=new THREE.Mesh(new THREE.PlaneGeometry(90,90),mat);
@@ -405,7 +401,7 @@ function makeIsland(glowTex){
 
 /* ================= LAMPU LALU LINTAS ================= */
 // Lensa = mesh emisif sendiri (dipisah dari atlas), jadi nyala persis di geometri lensa + halo/core + pantulan di air.
-const LAMP_COL=[[1.0,.10,.05],[1.0,.62,.04],[.08,1.0,.32]];   // merah, kuning, hijau (atas→bawah)
+const LAMP_COL=[[1.0,.015,.01],[1.0,.5,.0],[.03,1.0,.22]];   // merah, kuning, hijau (atas→bawah)
 const lamps=[];let lampLight;
 function makeLamps(glowTex,parent,lensList){
   lensList.forEach((L,i)=>{
@@ -415,20 +411,20 @@ function makeLamps(glowTex,parent,lensList){
       const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,color:new THREE.Color(col[0]*mult,col[1]*mult,col[2]*mult),
         blending:THREE.AdditiveBlending,transparent:true,depthWrite:false,depthTest:test,opacity:0}));
       sp.scale.setScalar(scale);sp.renderOrder=order;return sp;};
-    const halo=mk(.36,1,8,false),core=mk(.12,2.6,9,false),rh=mk(.3,1,3,true);
+    const halo=mk(.34,1,8,false),core=mk(.10,1.5,9,false),rh=mk(.3,1,3,true);
     halo.position.copy(pos);core.position.copy(pos);parent.add(halo,core);scene.add(rh);
     lamps[i]={halo,core,rh,pos,mat:L.mat};
   });
   lampLight=new THREE.PointLight(0xffffff,0,1.0,2);parent.add(lampLight);
 }
-// siklus 5 dtk (3× per video 15 dtk): merah 0–2, kuning 2–3, hijau 3–5, crossfade halus
+// siklus 5 dtk (3× per video 15 dtk): hijau 0–2, kuning 2–3, merah 3–5, crossfade halus. Shot lampu (10.6–14 dtk) melihat hijau→kuning→merah
 function updateLamps(t){
   const f=.15,p=((t%5)+5)%5;
   const win=(a,b)=>{let m=0;for(const o of[-5,0,5]){const x=p+o;m=Math.max(m,ss(a-f,a+f,x)*(1-ss(b-f,b+f,x)));}return m;};
-  const w=[win(0,2),win(2,3),win(3,5)],fl=.96+.04*Math.sin(t*11),L=new THREE.Color(0,0,0);let tot=0,best=-1,bv=0;
+  const w=[win(3,5),win(2,3),win(0,2)],fl=.96+.04*Math.sin(t*11),L=new THREE.Color(0,0,0);let tot=0,best=-1,bv=0;
   w.forEach((x,i)=>{const l=lamps[i];if(!l)return;
-    l.mat.emissive.setRGB(LAMP_COL[i][0],LAMP_COL[i][1],LAMP_COL[i][2]);l.mat.emissiveIntensity=x*3.4*fl;
-    l.halo.material.opacity=x*.95*fl;l.core.material.opacity=x;l.rh.material.opacity=x*.5;
+    l.mat.emissive.setRGB(LAMP_COL[i][0],LAMP_COL[i][1],LAMP_COL[i][2]);l.mat.emissiveIntensity=x*[2.0,2.6,2.2][i]*fl;
+    l.halo.material.opacity=x*.8*fl;l.core.material.opacity=x;l.rh.material.opacity=x*.5;
     l.halo.scale.setScalar(.30+.08*x);
     l.rh.position.set(l.pos.x,2*WATER_Y-(l.pos.y+floatY),l.pos.z);
     const c=LAMP_COL[i];L.r+=c[0]*x;L.g+=c[1]*x;L.b+=c[2]*x;tot+=x;if(x>bv){bv=x;best=i;}});
@@ -438,7 +434,7 @@ function updateLamps(t){
 
 /* ================= SEKUEN KAMERA ================= */
 const SHOT={ // tg: titik sorot (dunia), h/w: tinggi/lebar bingkai, az/el: derajat
-  est:   {tg:[0,.74,0],           h:2.3, w:1.5,az:-16,el:6, abs:true},
+  est:   {tg:[0,1.46,0],          h:6.3, w:4.2,az:0,  el:-6.5,dist:10.2,abs:true},
   dana:  {tg:[-.126,.44,.059],    h:.27, w:.27,az:5,  el:2},
   stop:  {tg:[.118,.594,.058],    h:.25, w:.25,az:-14,el:2},
   bird:  {tg:[-.129,.662,.110],   h:.30, w:.30,az:15, el:6},
@@ -449,15 +445,15 @@ const SHOT={ // tg: titik sorot (dunia), h/w: tinggi/lebar bingkai, az/el: deraj
   light: {tg:[.082,1.048,.015],   h:.36, w:.30,az:34, el:2}
 };
 const KEYS=[ // a = tiba, b = akhir tahan (kamera terus bergerak pelan saat tahan); transisi = whip-pan berlengkung
-  {s:'est',   a:0,    b:2.1,  dz:{az:26,push:.14,el:2}},
-  {s:'dana',  a:2.6,  b:3.7,  dz:{az:-12,push:.10}},
-  {s:'stop',  a:4.2,  b:5.2,  dz:{az:14,push:.10,roll:-1.4}},
-  {s:'bird',  a:5.7,  b:6.4,  dz:{az:-9,push:.08}},
-  {s:'arrow', a:6.9,  b:7.6,  dz:{az:10,push:.08}},
-  {s:'fst',   a:8.1,  b:8.9,  dz:{az:-10,push:.09,roll:1.4}},
-  {s:'round', a:9.4,  b:10.1, dz:{az:10,push:.09}},
-  {s:'mirror',a:10.6, b:11.8, dz:{az:36,push:.06,el:2}},
-  {s:'light', a:12.3, b:13.6, dz:{az:-12,push:.10,el:3}},
+  {s:'est',   a:0,    b:1.8,  dz:{az:4,push:.05}},
+  {s:'dana',  a:2.2,  b:3.1,  dz:{az:-12,push:.10}},
+  {s:'stop',  a:3.5,  b:4.4,  dz:{az:14,push:.10,roll:-1.4}},
+  {s:'bird',  a:4.8,  b:5.4,  dz:{az:-9,push:.08}},
+  {s:'arrow', a:5.8,  b:6.4,  dz:{az:10,push:.08}},
+  {s:'fst',   a:6.8,  b:7.5,  dz:{az:-10,push:.09,roll:1.4}},
+  {s:'round', a:7.9,  b:8.6,  dz:{az:10,push:.09}},
+  {s:'mirror',a:9.0,  b:10.2, dz:{az:36,push:.06,el:2}},
+  {s:'light', a:10.6, b:14.0, dz:{az:-14,push:.12,el:3}},   // shot lampu panjang: hijau → kuning → merah terlihat semua
   {s:'est',   a:15.0, b:15.0, dz:{}}
 ];
 const cubeAt=KEYS.find(k=>k.s==='mirror').a-.5;
@@ -465,7 +461,7 @@ const tanH=Math.tan(THREE.MathUtils.degToRad(VFOV/2));
 const ease3=p=>p<.5?4*p*p*p:1-Math.pow(-2*p+2,3)/2;
 const easeBack=(p,k)=>{const c1=1.70158*k,c2=c1*1.525;p=clamp(p,0,1);
   return p<.5?(Math.pow(2*p,2)*((c2+1)*2*p-c2))/2:(Math.pow(2*p-2,2)*((c2+1)*(p*2-2)+c2)+2)/2;};   // antisipasi + overshoot
-function fitDist(s,asp){return Math.max(s.h/(2*tanH), s.w/(2*tanH*asp))}
+function fitDist(s,asp){if(s.dist)return s.dist;return Math.max(s.h/(2*tanH), s.w/(2*tanH*asp))}
 function holdPose(i,u){
   const k=KEYS[i],s=SHOT[k.s],z=k.dz||{},asp=camera.aspect;
   return {tg:new THREE.Vector3(s.tg[0],s.tg[1]+(s.abs?0:floatY),s.tg[2]),az:s.az+(z.az||0)*u,el:s.el+(z.el||0)*u,
@@ -542,8 +538,8 @@ function layoutMark(){
 }
 function resize(){
   let w=innerWidth,h=innerHeight,pr=pixelRatio;
-  if(recSquare){const s=Math.min(w,h);w=h=s;pr=REC_SIZE/s+1e-6;
-    canvas.style.cssText='inset:auto;left:50%;top:50%;transform:translate(-50%,-50%);width:'+s+'px;height:'+s+'px';}
+  if(recSquare){const cw=Math.min(w,h*REC_W/REC_H),ch=cw*REC_H/REC_W;w=cw;h=ch;pr=REC_W/cw+1e-6;
+    canvas.style.cssText='inset:auto;left:50%;top:50%;transform:translate(-50%,-50%);width:'+cw+'px;height:'+ch+'px';}
   else canvas.style.cssText='';
   vw=w;vh=h;
   renderer.setPixelRatio(pr);renderer.setSize(w,h,false);
@@ -594,8 +590,8 @@ function startRecord(){
   if(!window.MediaRecorder||!canvas.captureStream){toast('Browser ini belum mendukung MediaRecorder / captureStream.',6000);return;}
   playing=true;setPlayUI();controls.enabled=false;
   camT=0;lampT=0;cut=true;blendT=1;
-  recSquare=true;resize();   // video persegi 1080×1080
-  recCv=document.createElement('canvas');recCv.width=recCv.height=REC_SIZE;recCtx=recCv.getContext('2d');
+  recSquare=true;resize();   // video portrait 1080×1620 (2:3)
+  recCv=document.createElement('canvas');recCv.width=REC_W;recCv.height=REC_H;recCtx=recCv.getContext('2d');
   const mime=pickMime(),stream=recCv.captureStream(60);   // 2D canvas 1080×1080 → pasti persegi
   try{rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:16e6}:{videoBitsPerSecond:16e6});}
   catch(e){rec=new MediaRecorder(stream);}
@@ -693,7 +689,7 @@ async function init(){
 
   // pulau rumput + partikel
   const glowTex=radialTex();
-  const isl=makeIsland(glowTex);scene.add(isl.group);islandGlow=isl.glow;
+  // pulau rumput = pulau pada foto bg (tiang melayang tepat di atasnya); makeIsland() tidak dipakai
   scene.add(makeMotes(IS_MOBILE?170:280,2.6,.05,2.0,.03,.011,[1,.93,.78]));
   scene.add(makeMotes(IS_MOBILE?45:80,.62,ISLAND_TOP,FLOAT_H-ISLAND_TOP+.15,.05,.016,[1,.95,.75]));   // serbuk cahaya naik ke tiang
   makeLamps(glowTex,floater,lensList);updateLamps(0);
@@ -739,13 +735,14 @@ function updateMirrorCube(){
 /* ================= BACKGROUND FOTO (cover-fit + parallax) ================= */
 function updateBg(){
   if(!bgPhoto)return;
-  const A=vw/vh,zoom=1.22;let rx,ry;
+  const dd=camera.position.distanceTo(curTg),zoom=1.04+.18*(1-ss(3,8,dd)),A=vw/vh;let rx,ry;   // dekat foto asli saat shot pembuka
   if(A<bgAsp){ry=1/zoom;rx=ry*A/bgAsp;}else{rx=1/zoom;ry=rx*bgAsp/A;}
   camera.getWorldDirection(_d);
   const pitch=Math.asin(clamp(_d.y,-1,1)),yaw=Math.atan2(_d.x,-_d.z);
   const hN=-Math.tan(pitch)/Math.tan(THREE.MathUtils.degToRad(camera.fov/2));   // posisi horizon di layar (ndc)
   let cy=(1-HORIZON)-((hN+1)/2-.5)*ry;cy=clamp(cy,ry/2,1-ry/2);
-  let cx=.5+yaw*.9;cx=clamp(cx,rx/2,1-rx/2);
+  const yawO=Math.atan2(-camera.position.x,camera.position.z);   // arah ke tiang → pulau di foto selalu di belakang tiang
+  let cx=.5+(yaw-yawO)*.4;cx=clamp(cx,rx/2,1-rx/2);
   bgPhoto.matrix.set(rx,0,cx-.5*rx, 0,ry,cy-.5*ry, 0,0,1);
 }
 
@@ -809,7 +806,7 @@ function loop(now){
 
   updateBg();
   composer.render(dt);
-  if(recording&&recCtx){const W=canvas.width,H=canvas.height,q=Math.min(W,H);recCtx.drawImage(canvas,(W-q)/2,(H-q)/2,q,q,0,0,REC_SIZE,REC_SIZE);}
+  if(recording&&recCtx){const W=canvas.width,H=canvas.height,asp=REC_W/REC_H,sw=Math.min(W,H*asp),sh=sw/asp;recCtx.drawImage(canvas,(W-sw)/2,(H-sh)/2,sw,sh,0,0,REC_W,REC_H);}
 }
 
 addEventListener('resize',resize);addEventListener('orientationchange',()=>setTimeout(resize,250));
