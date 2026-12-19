@@ -87,9 +87,10 @@ const PANORAMA_FIX = Q.get('raw') ? false : true;  // true: foto portrait diubah
 const HORIZON   = 0.69;                 // posisi garis cakrawala di bg.jpg (0 atas – 1 bawah)
 const MODEL_OFFSET = new THREE.Vector3(-0.012, 0, 0.022); // pusatkan sumbu tiang ke (0,0)
 const WATER_Y   = 0.02;
-const FLOAT_H   = 0.38;                 // tinggi melayang tiang di atas air
+const ISLAND_R  = 1.05, ISLAND_TOP = 0.22;   // pulau rumput di tengah danau
+const FLOAT_H   = 0.46;                 // tiang melayang ±0.24 di atas puncak pulau
 const MIRROR_UV = {u:0.455, v:0.515, r:0.066}; // lingkaran kaca cembung di atlas tekstur GLB
-const MIRROR_CURVE_R = 0.20;            // radius kelengkungan (normal dibuat cembung)
+const MIRROR_CURVE_R = 0.17;            // radius kelengkungan (normal dibuat cembung)
 const SILVER_METAL = 0.85, SILVER_ROUGH = 0.25;
 const SUN_DIR = new THREE.Vector3(0.55, 0.78, 0.5).normalize();
 const IS_MOBILE = /iPhone|iPad|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
@@ -194,7 +195,8 @@ function buildMask(img){
   const t=new THREE.CanvasTexture(c);t.flipY=false;t.colorSpace=THREE.NoColorSpace;t.anisotropy=8;t.needsUpdate=true;return t;
 }
 
-/* ================= PEMISAH KACA CEMBUNG ================= */
+/* ================= KACA CEMBUNG (cap bola asli) & LENSA LAMPU ================= */
+// Triangle "disc" di atlas dibuang dari mesh utama (tepinya bergerigi), lalu diganti cap bola cembung yang bersih.
 function splitMirror(geo){
   const idx=geo.index.array, uv=geo.attributes.uv.array, pos=geo.attributes.position.array, nor=geo.attributes.normal.array;
   const keep=new idx.constructor(idx.length); let kn=0; const disc=[]; const r2=MIRROR_UV.r*MIRROR_UV.r;
@@ -205,22 +207,41 @@ function splitMirror(geo){
   }
   geo.setIndex(new THREE.BufferAttribute(keep.slice(0,kn),1));
   if(!disc.length) return null;
-  const map=new Map(),gp=[],gu=[],gi=[],n=new THREE.Vector3(),c=new THREE.Vector3();
-  for(const vi of disc){
-    if(!map.has(vi)){map.set(vi,map.size);gp.push(pos[3*vi],pos[3*vi+1],pos[3*vi+2]);gu.push(uv[2*vi],uv[2*vi+1]);
-      n.x+=nor[3*vi];n.y+=nor[3*vi+1];n.z+=nor[3*vi+2];c.x+=pos[3*vi];c.y+=pos[3*vi+1];c.z+=pos[3*vi+2];}
-    gi.push(map.get(vi));
+  const uniq=[...new Set(disc)],n=new THREE.Vector3(),c=new THREE.Vector3();
+  for(const vi of uniq){n.x+=nor[3*vi];n.y+=nor[3*vi+1];n.z+=nor[3*vi+2];c.x+=pos[3*vi];c.y+=pos[3*vi+1];c.z+=pos[3*vi+2];}
+  n.normalize();c.multiplyScalar(1/uniq.length);
+  let rr=0;for(const vi of uniq)rr=Math.max(rr,Math.hypot(pos[3*vi]-c.x,pos[3*vi+1]-c.y,pos[3*vi+2]-c.z));
+  const Rc=rr*1.10,Rs=MIRROR_CURVE_R,h=Rs-Math.sqrt(Math.max(Rs*Rs-Rc*Rc,1e-6)),th=Math.asin(Math.min(.98,Rc/Rs));
+  const g=new THREE.SphereGeometry(Rs,64,24,0,Math.PI*2,0,th);      // cap cembung, apex di +Y
+  g.translate(0,h-Rs,0);                                              // tepi cap tepat di bidang z=0 lokal
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),n));
+  g.userData={c:c.clone(),n:n.clone(),r:Rc};                          // geometri RELATIF terhadap c
+  return g;
+}
+const LENS_DEFS=[{u:.7759,v:.5028},{u:.9553,v:.2639},{u:.7008,v:.1160}], LENS_R=.031;   // atas=merah, tengah=kuning, bawah=hijau
+const LENS_BASE=[0x2a0a0c,0x2e1c04,0x062a10];
+function splitLenses(geo){
+  const idx=geo.index.array, uv=geo.attributes.uv.array, pos=geo.attributes.position.array, nor=geo.attributes.normal.array;
+  const keep=new idx.constructor(idx.length);let kn=0;const sets=LENS_DEFS.map(()=>[]),r2=LENS_R*LENS_R;
+  for(let t=0;t<idx.length;t+=3){
+    const a=idx[t],b=idx[t+1],c=idx[t+2];let hit=-1;
+    const cx=(pos[3*a]+pos[3*b]+pos[3*c])/3,cy=(pos[3*a+1]+pos[3*b+1]+pos[3*c+1])/3,cz=(pos[3*a+2]+pos[3*b+2]+pos[3*c+2])/3;
+    if(cx>.03&&cx<.17&&cy>.9&&cy<1.17&&cz>-.09&&cz<.05){
+      const u=(uv[2*a]+uv[2*b]+uv[2*c])/3,v=(uv[2*a+1]+uv[2*b+1]+uv[2*c+1])/3;
+      for(let k=0;k<LENS_DEFS.length;k++){const du=u-LENS_DEFS[k].u,dv=v-LENS_DEFS[k].v;if(du*du+dv*dv<r2){hit=k;break;}}
+    }
+    if(hit>=0)sets[hit].push(a,b,c);else{keep[kn++]=a;keep[kn++]=b;keep[kn++]=c;}
   }
-  n.normalize();c.multiplyScalar(1/map.size);
-  const ctr=c.clone().addScaledVector(n,-MIRROR_CURVE_R), gn=new Float32Array(gp.length), t=new THREE.Vector3();
-  for(let i=0;i<gp.length;i+=3){t.set(gp[i]-ctr.x,gp[i+1]-ctr.y,gp[i+2]-ctr.z).normalize();gn[i]=t.x;gn[i+1]=t.y;gn[i+2]=t.z;}
-  const g=new THREE.BufferGeometry();
-  g.setAttribute('position',new THREE.Float32BufferAttribute(gp,3));
-  g.setAttribute('normal',new THREE.BufferAttribute(gn,3));
-  g.setAttribute('uv',new THREE.Float32BufferAttribute(gu,2));
-  let rr=0;for(let i=0;i<gp.length;i+=3)rr=Math.max(rr,Math.hypot(gp[i]-c.x,gp[i+1]-c.y,gp[i+2]-c.z));
-  g.userData={c:c.clone(),n:n.clone(),r:rr};
-  g.setIndex(gi);return g;
+  geo.setIndex(new THREE.BufferAttribute(keep.slice(0,kn),1));
+  return sets.map(arr=>{
+    if(!arr.length)return null;
+    const g=new THREE.BufferGeometry();
+    g.setAttribute('position',geo.attributes.position);g.setAttribute('normal',geo.attributes.normal);g.setAttribute('uv',geo.attributes.uv);
+    g.setIndex(new THREE.BufferAttribute(new idx.constructor(arr),1));
+    const c=new THREE.Vector3(),n=new THREE.Vector3();
+    for(const vi of arr){c.x+=pos[3*vi];c.y+=pos[3*vi+1];c.z+=pos[3*vi+2];n.x+=nor[3*vi];n.y+=nor[3*vi+1];n.z+=nor[3*vi+2];}
+    c.multiplyScalar(1/arr.length);n.normalize();return {geo:g,c,n,mat:null};
+  });
 }
 
 /* ================= AIR ================= */
@@ -234,11 +255,13 @@ function makeWater(){
       float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
       float nz(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
         return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
+      float sdf(vec2 p){float a=atan(p.y,p.x);float rad=1.+.06*sin(3.*a+1.)+.04*sin(5.*a+2.)+.03*sin(8.*a+.5);return length(p)-${(ISLAND_R*.964).toFixed(3)}*rad;}
       float hf(vec2 p){float t=uTime;
         float a=nz(p*2.6+vec2(t*.10,t*.07)),b=nz(p*6.1-vec2(t*.09,-t*.12)),c=nz(p*13.+vec2(-t*.17,t*.09));
         float r=length(p);
         float ring=sin(r*48.-t*2.0)*exp(-r*2.6)*.12+sin(r*26.-t*1.2)*exp(-r*1.3)*.07;
-        return a*.5+b*.26+c*.1+ring;}
+        float sd0=sdf(p);float shore=sin(sd0*44.-t*1.7)*exp(-max(sd0,0.)*3.2)*.10*step(-.03,sd0);
+        return a*.5+b*.26+c*.1+ring+shore;}
       vec2 eq(vec3 d){return vec2(atan(d.z,d.x)*.15915494+.5,asin(clamp(d.y,-1.,1.))*.31830989+.5);}
       void main(){
         vec2 p=vW.xz;float e=.012;float h0=hf(p);
@@ -248,10 +271,13 @@ function makeWater(){
         vec3 R=reflect(-V,N);R.y=abs(R.y);
         vec3 sky=textureLod(uEnv,eq(normalize(R)),1.5).rgb;
         vec3 body=mix(vec3(.16,.52,.60),vec3(.34,.74,.80),h0);
+        float sd=sdf(p);
+        body=mix(body,vec3(.20,.56,.40),exp(-max(sd,0.)*4.5)*.55);
+        float foam=smoothstep(.07,0.,abs(sd-.012))*(.55+.45*nz(p*28.+uTime*.7))*.55;
         vec3 H=normalize(V+uSun);
         float sp=pow(max(dot(N,H),0.),260.)*3.0+pow(max(dot(N,H),0.),40.)*.12;
         float sparkle=step(.985,nz(p*55.+uTime*.6))*.35*smoothstep(.3,.9,max(dot(N,H),0.));
-        vec3 col=mix(body,sky,clamp(F*.85,0.,1.))+vec3(1.,.95,.82)*(sp+sparkle);
+        vec3 col=mix(body,sky,clamp(F*.85,0.,1.))+vec3(1.,.95,.82)*(sp+sparkle)+vec3(.95,1.,1.)*foam;
         float r=length(vW.xz);
         float a=(.78+.2*F)*(1.-smoothstep(5.,24.,r));
         gl_FragColor=vec4(col,a);}`
@@ -278,85 +304,141 @@ function makeReflMat(map){
   });
 }
 
-/* ================= PARTIKEL DEBU CAHAYA ================= */
-function makeMotes(){
-  const N=IS_MOBILE?170:280,pos=new Float32Array(N*3),seed=new Float32Array(N*4);
+/* ================= PARTIKEL CAHAYA ================= */
+function makeMotes(N,R,y0,H,speed,size,col){
+  const pos=new Float32Array(N*3),seed=new Float32Array(N*4);
   for(let i=0;i<N;i++){
-    const a=Math.random()*Math.PI*2,r=Math.sqrt(Math.random())*2.4;
-    pos.set([Math.cos(a)*r,0.05+Math.random()*1.9,Math.sin(a)*r],i*3);
+    const a=Math.random()*Math.PI*2,r=Math.sqrt(Math.random())*R;
+    pos.set([Math.cos(a)*r,y0+Math.random()*H,Math.sin(a)*r],i*3);
     seed.set([Math.random(),Math.random(),Math.random(),.5+Math.random()],i*4);
   }
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('aSeed',new THREE.BufferAttribute(seed,4));
   const mat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
-    uniforms:{uTime:U.uTime,uPx:{value:800}},
-    vertexShader:`attribute vec4 aSeed;uniform float uTime,uPx;varying float vA;
+    uniforms:{uTime:U.uTime,uPx:{value:800},uY0:{value:y0},uH:{value:H},uSp:{value:speed},uSize:{value:size},uCol:{value:new THREE.Color(...col)}},
+    vertexShader:`attribute vec4 aSeed;uniform float uTime,uPx,uY0,uH,uSp,uSize;varying float vA;
       void main(){vec3 p=position;float t=uTime;
-        p.x+=sin(t*.21*(.5+aSeed.x)+aSeed.y*6.28)*.25;p.z+=cos(t*.17*(.5+aSeed.y)+aSeed.x*6.28)*.25;
-        p.y=mod(p.y+t*.03*(.5+aSeed.z),2.);
+        p.x+=sin(t*.21*(.5+aSeed.x)+aSeed.y*6.28)*.22;p.z+=cos(t*.17*(.5+aSeed.y)+aSeed.x*6.28)*.22;
+        p.y=uY0+mod(position.y-uY0+t*uSp*(.5+aSeed.z),uH);
         vec4 mv=modelViewMatrix*vec4(p,1.);
-        gl_PointSize=clamp(.011*aSeed.w*uPx/-mv.z,1.5,40.);
-        vA=(.35+.65*(.5+.5*sin(t*1.6+aSeed.y*40.)))*smoothstep(0.,.2,p.y)*(1.-smoothstep(1.7,2.,p.y));
+        gl_PointSize=clamp(uSize*aSeed.w*uPx/-mv.z,1.5,44.);
+        vA=(.35+.65*(.5+.5*sin(t*1.6+aSeed.y*40.)))*smoothstep(uY0,uY0+uH*.15,p.y)*(1.-smoothstep(uY0+uH*.8,uY0+uH,p.y));
         gl_Position=projectionMatrix*mv;}`,
-    fragmentShader:`varying float vA;void main(){float d=length(gl_PointCoord-.5);float a=smoothstep(.5,0.,d);a*=a;
-      gl_FragColor=vec4(vec3(1.,.93,.78)*1.8,a*vA*.8);}`});
+    fragmentShader:`uniform vec3 uCol;varying float vA;void main(){float d=length(gl_PointCoord-.5);float a=smoothstep(.5,0.,d);a*=a;
+      gl_FragColor=vec4(uCol*1.8,a*vA*.8);}`});
+  motesMats.push(mat);
   const p=new THREE.Points(g,mat);p.frustumCulled=false;p.renderOrder=6;return p;
 }
 
-/* ================= RUMPUT / DAUN GOYANG ================= */
-function makeGrass(){
-  const clumps=[[0.62,0.18],[-0.66,0.3],[0.4,-0.62],[-0.42,-0.55],[0.85,-0.2],[-0.9,-0.05],[0.25,0.95],[-0.3,0.9],[1.1,0.5],[-1.15,0.6]];
-  const P=[],S=[],PH=[],T=[];
-  for(const [cx,cz] of clumps) for(let i=0;i<38;i++){
-    const a=Math.random()*6.28,r=Math.random()*.11,bx=cx+Math.cos(a)*r,bz=cz+Math.sin(a)*r;
-    const h=.05+Math.random()*.1,w=.004+Math.random()*.004,yaw=Math.random()*6.28,lx=(Math.random()-.5)*h*.8,lz=(Math.random()-.5)*h*.8;
-    const rx=Math.cos(yaw)*w,rz=Math.sin(yaw)*w,ph=Math.random()*6.28,tone=.7+Math.random()*.5;
-    P.push(bx-rx,WATER_Y,bz-rz, bx+rx,WATER_Y,bz+rz, bx+lx,WATER_Y+h,bz+lz);
-    S.push(0,0,1);PH.push(ph,ph,ph);T.push(tone,tone,tone);
+/* ================= PULAU RUMPUT DI TENGAH DANAU ================= */
+const islandRad=a=>1+.06*Math.sin(3*a+1)+.04*Math.sin(5*a+2)+.03*Math.sin(8*a+.5);
+const islandH=(r,a)=>{const x=r/(ISLAND_R*islandRad(a));return ISLAND_TOP*(1-Math.pow(Math.min(x,1.25),2.6))*(1+.05*Math.sin(r*9+a*3));};
+function makeIsland(glowTex){
+  const group=new THREE.Group();
+  // gundukan tanah/rumput
+  const RS=30,AS=96,P=[],I=[];
+  for(let i=0;i<=RS;i++){const r=i/RS*ISLAND_R*1.14;for(let j=0;j<=AS;j++){const a=j/AS*Math.PI*2;P.push(Math.cos(a)*r,islandH(r,a),Math.sin(a)*r);}}
+  for(let i=0;i<RS;i++)for(let j=0;j<AS;j++){const a=i*(AS+1)+j,b=a+AS+1;I.push(a,a+1,b,b,a+1,b+1);}
+  const dg=new THREE.BufferGeometry();dg.setAttribute('position',new THREE.Float32BufferAttribute(P,3));dg.setIndex(I);dg.computeVertexNormals();
+  const dome=new THREE.Mesh(dg,new THREE.MeshStandardMaterial({color:0x2f5d1c,roughness:1}));dome.receiveShadow=true;group.add(dome);
+
+  // bilah rumput (instanced) + batang tinggi
+  const NB=IS_MOBILE?11000:18000,NR=70,NT=NB+NR,off=new Float32Array(NT*3),PP=new Float32Array(NT*4),T=new Float32Array(NT);
+  for(let i=0;i<NT;i++){
+    const reed=i>=NB,a=Math.random()*6.283,lim=ISLAND_R*islandRad(a)*(reed?.8:1.0),rr=Math.sqrt(Math.random())*lim,y=islandH(rr,a),edge=rr/(ISLAND_R*islandRad(a));
+    off.set([Math.cos(a)*rr,Math.max(y,WATER_Y-.01),Math.sin(a)*rr],i*3);
+    PP.set(reed?[.2+Math.random()*.3,.010,Math.random()*6.283,Math.random()*6.283]
+              :[.04+Math.random()*.075*(1-.4*edge),.007+Math.random()*.006,Math.random()*6.283,Math.random()*6.283],i*4);
+    T[i]=.75+Math.random()*.5;
   }
-  const g=new THREE.BufferGeometry();
-  g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setAttribute('aSway',new THREE.Float32BufferAttribute(S,1));
-  g.setAttribute('aPh',new THREE.Float32BufferAttribute(PH,1));g.setAttribute('aTone',new THREE.Float32BufferAttribute(T,1));
-  const m=new THREE.ShaderMaterial({side:THREE.DoubleSide,uniforms:{uTime:U.uTime},
-    vertexShader:`attribute float aSway,aPh,aTone;uniform float uTime;varying float vS,vT;
-      void main(){vec3 p=position;float s=sin(uTime*1.7+aPh+p.x*3.)*.012*aSway;p.x+=s;p.z+=s*.6;vS=aSway;vT=aTone;
-        gl_Position=projectionMatrix*viewMatrix*modelMatrix*vec4(p,1.);}`,
-    fragmentShader:`varying float vS,vT;void main(){vec3 c=mix(vec3(.02,.12,.03),vec3(.32,.62,.12),vS)*vT;gl_FragColor=vec4(c,1.);}`});
-  return new THREE.Mesh(g,m);
+  const bgeo=new THREE.InstancedBufferGeometry();bgeo.setAttribute('position',new THREE.Float32BufferAttribute([-.5,0,0,.5,0,0,0,1,0],3));
+  bgeo.setAttribute('aOff',new THREE.InstancedBufferAttribute(off,3));bgeo.setAttribute('aP',new THREE.InstancedBufferAttribute(PP,4));
+  bgeo.setAttribute('aTone',new THREE.InstancedBufferAttribute(T,1));bgeo.instanceCount=NT;
+  const bladeMat=m=>new THREE.ShaderMaterial({side:THREE.DoubleSide,transparent:!!m,depthWrite:!m,uniforms:{uTime:U.uTime,uMirror:{value:m?1:0},uWater:{value:WATER_Y}},
+    vertexShader:`attribute vec3 aOff;attribute vec4 aP;attribute float aTone;uniform float uTime,uMirror,uWater;varying float vH,vT,vD;varying vec3 vW;
+      void main(){float h=aP.x,w=aP.y,yaw=aP.z,ph=aP.w;float c=cos(yaw),s=sin(yaw);float k=position.y*position.y;
+        vec3 l=vec3(position.x*w*c,position.y*h,position.x*w*s);
+        float sw=sin(uTime*1.4+ph+aOff.x*2.3+aOff.z*1.9)*.5+sin(uTime*2.6+ph*1.7)*.2,lean=sin(ph*3.)*.35;
+        l.x+=k*h*(lean+sw);l.z+=k*h*sw*.6;l.y*=1.-.12*k*abs(lean+sw);
+        vec3 wp=l+aOff;vD=0.;
+        if(uMirror>.5){wp.y=2.*uWater-wp.y;vD=max(uWater-wp.y,0.);}
+        vH=position.y;vT=aTone;vW=wp;gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}`,
+    fragmentShader:`uniform float uMirror;varying float vH,vT,vD;varying vec3 vW;
+      void main(){vec3 base=vec3(.03,.11,.02),mid=vec3(.20,.45,.06),tip=vec3(.62,.78,.20);
+        vec3 c=mix(base,mix(mid,tip,smoothstep(.35,1.,vH)),smoothstep(0.,.55,vH))*vT;
+        vec2 d=vW.xz-vec2(-.28,-.24);float sh=exp(-dot(d,d)/.16);c*=1.-.5*sh*(1.-uMirror);
+        if(uMirror>.5){c=mix(c,vec3(.10,.30,.32),.35);gl_FragColor=vec4(c,exp(-vD*3.)*.65);}else gl_FragColor=vec4(c,1.);}`});
+  const blades=new THREE.Mesh(bgeo,bladeMat(false));blades.frustumCulled=false;group.add(blades);
+
+  // bunga kecil
+  const FN=150,fp=new Float32Array(FN*3),fc=new Float32Array(FN*3),pal=[[1,1,.95],[1,.85,.25],[1,.6,.78]];
+  for(let i=0;i<FN;i++){const a=Math.random()*6.283,rr=Math.sqrt(Math.random())*ISLAND_R*islandRad(a)*.9;
+    fp.set([Math.cos(a)*rr,islandH(rr,a)+.06+Math.random()*.03,Math.sin(a)*rr],i*3);fc.set(pal[i%3],i*3);}
+  const fg=new THREE.BufferGeometry();fg.setAttribute('position',new THREE.BufferAttribute(fp,3));fg.setAttribute('color',new THREE.BufferAttribute(fc,3));
+  group.add(new THREE.Points(fg,new THREE.PointsMaterial({size:.026,vertexColors:true,map:glowTex,alphaTest:.35,sizeAttenuation:true})));
+
+  // daun teratai di air + bunga teratai
+  const LNP=20,pads=new THREE.InstancedMesh(new THREE.CircleGeometry(.12,24,0,Math.PI*1.88),
+    new THREE.MeshStandardMaterial({color:0x2c7d34,roughness:.55,side:THREE.DoubleSide}),LNP);
+  const mtx=new THREE.Matrix4(),q=new THREE.Quaternion(),eu=new THREE.Euler(),sc=new THREE.Vector3(),lp=[];
+  for(let i=0;i<LNP;i++){const a=Math.random()*6.283,r=1.5+Math.random()*2.0,s=.6+Math.random()*.9;
+    eu.set(-Math.PI/2,0,Math.random()*6.283);q.setFromEuler(eu);
+    mtx.compose(new THREE.Vector3(Math.cos(a)*r,WATER_Y+.005,Math.sin(a)*r),q,sc.set(s,s,s));pads.setMatrixAt(i,mtx);
+    if(i%3===0)lp.push(Math.cos(a)*r,WATER_Y+.03,Math.sin(a)*r);}
+  group.add(pads);
+  const lg=new THREE.BufferGeometry();lg.setAttribute('position',new THREE.Float32BufferAttribute(lp,3));
+  group.add(new THREE.Points(lg,new THREE.PointsMaterial({size:.05,color:0xff9ec4,map:glowTex,alphaTest:.35,sizeAttenuation:true})));
+
+  // cahaya lembut di puncak pulau tepat di bawah tiang
+  const glow=new THREE.Mesh(new THREE.PlaneGeometry(1.2,1.2),new THREE.MeshBasicMaterial({map:glowTex,color:new THREE.Color(1.2,1.1,.8),transparent:true,opacity:.3,
+    blending:THREE.AdditiveBlending,depthWrite:false}));
+  glow.rotation.x=-Math.PI/2;glow.position.y=ISLAND_TOP+.014;glow.renderOrder=5;group.add(glow);
+
+  // pantulan pulau di air
+  const refl=new THREE.Group();
+  const rd=new THREE.Mesh(dg,new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,uniforms:{uWater:{value:WATER_Y}},
+    vertexShader:`uniform float uWater;varying float vD;void main(){vec4 w=modelMatrix*vec4(position,1.);w.y=2.*uWater-w.y;vD=max(uWater-w.y,0.);gl_Position=projectionMatrix*viewMatrix*w;}`,
+    fragmentShader:`varying float vD;void main(){gl_FragColor=vec4(.09,.26,.12,exp(-vD*3.)*.7);}`}));rd.renderOrder=3;rd.frustumCulled=false;refl.add(rd);
+  const rb=new THREE.Mesh(bgeo,bladeMat(true));rb.renderOrder=3;rb.frustumCulled=false;refl.add(rb);
+  group.add(refl);
+  return {group,glow};
 }
 
 /* ================= LAMPU LALU LINTAS ================= */
-const LAMP_C=[[0.098,1.121,0.020],[0.098,1.0485,0.020],[0.098,0.977,0.020]]; // merah, kuning, hijau (atas→bawah)
-const LAMP_COL=[[1.0,.13,.07],[1.0,.66,.06],[.12,1.0,.38]];
-const LN=new THREE.Vector3(.68,.10,.72).normalize();
+// Lensa = mesh emisif sendiri (dipisah dari atlas), jadi nyala persis di geometri lensa + halo/core + pantulan di air.
+const LAMP_COL=[[1.0,.10,.05],[1.0,.62,.04],[.08,1.0,.32]];   // merah, kuning, hijau (atas→bawah)
 const lamps=[];let lampLight;
-function makeLamps(glowTex,parent){
-  LAMP_C.forEach((c,i)=>{
-    const pos=new THREE.Vector3(...c).addScaledVector(LN,.03), col=LAMP_COL[i];
+function makeLamps(glowTex,parent,lensList){
+  lensList.forEach((L,i)=>{
+    if(!L)return;const col=LAMP_COL[i];
+    const pos=L.c.clone().add(MODEL_OFFSET).addScaledVector(L.n,.03);
     const mk=(scale,mult,order,test)=>{
       const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,color:new THREE.Color(col[0]*mult,col[1]*mult,col[2]*mult),
         blending:THREE.AdditiveBlending,transparent:true,depthWrite:false,depthTest:test,opacity:0}));
       sp.scale.setScalar(scale);sp.renderOrder=order;return sp;};
-    const halo=mk(.17,1,8,false),core=mk(.065,2.4,9,false),rh=mk(.17,1,3,true);
-    halo.position.copy(pos);core.position.copy(pos);parent.add(halo,core);scene.add(rh); // rh = pantulan cahaya di air
-    lamps.push({halo,core,rh,pos});
+    const halo=mk(.36,1,8,false),core=mk(.12,2.6,9,false),rh=mk(.3,1,3,true);
+    halo.position.copy(pos);core.position.copy(pos);parent.add(halo,core);scene.add(rh);
+    lamps[i]={halo,core,rh,pos,mat:L.mat};
   });
-  lampLight=new THREE.PointLight(0xffffff,0,.6,2);parent.add(lampLight);
+  lampLight=new THREE.PointLight(0xffffff,0,1.0,2);parent.add(lampLight);
 }
-// siklus 5 dtk (3× per video 15 dtk): merah 0–2, kuning 2–3, hijau 3–5, dengan crossfade halus
+// siklus 5 dtk (3× per video 15 dtk): merah 0–2, kuning 2–3, hijau 3–5, crossfade halus
 function updateLamps(t){
   const f=.15,p=((t%5)+5)%5;
   const win=(a,b)=>{let m=0;for(const o of[-5,0,5]){const x=p+o;m=Math.max(m,ss(a-f,a+f,x)*(1-ss(b-f,b+f,x)));}return m;};
-  const w=[win(0,2),win(2,3),win(3,5)],fl=.95+.05*Math.sin(t*9),L=new THREE.Color(0,0,0);let tot=0;
-  w.forEach((x,i)=>{const l=lamps[i];l.halo.material.opacity=x*.9*fl;l.core.material.opacity=x;l.rh.material.opacity=x*.45;
+  const w=[win(0,2),win(2,3),win(3,5)],fl=.96+.04*Math.sin(t*11),L=new THREE.Color(0,0,0);let tot=0,best=-1,bv=0;
+  w.forEach((x,i)=>{const l=lamps[i];if(!l)return;
+    l.mat.emissive.setRGB(LAMP_COL[i][0],LAMP_COL[i][1],LAMP_COL[i][2]);l.mat.emissiveIntensity=x*3.4*fl;
+    l.halo.material.opacity=x*.95*fl;l.core.material.opacity=x;l.rh.material.opacity=x*.5;
+    l.halo.scale.setScalar(.30+.08*x);
     l.rh.position.set(l.pos.x,2*WATER_Y-(l.pos.y+floatY),l.pos.z);
-    const c=LAMP_COL[i];L.r+=c[0]*x;L.g+=c[1]*x;L.b+=c[2]*x;tot+=x;});
-  lampLight.color.copy(L);lampLight.intensity=.03*Math.min(tot,1);
-  const k=w.indexOf(Math.max(...w));lampLight.position.copy(lamps[k].pos).addScaledVector(LN,.04);
+    const c=LAMP_COL[i];L.r+=c[0]*x;L.g+=c[1]*x;L.b+=c[2]*x;tot+=x;if(x>bv){bv=x;best=i;}});
+  if(best<0)return;
+  lampLight.color.copy(L);lampLight.intensity=.14*Math.min(tot,1);lampLight.position.copy(lamps[best].pos).addScaledVector(new THREE.Vector3(.75,0,.66),.05);
 }
 
 /* ================= SEKUEN KAMERA ================= */
 const SHOT={ // tg: titik sorot (dunia), h/w: tinggi/lebar bingkai, az/el: derajat
-  est:   {tg:[0,.66,0],           h:1.95,w:1.0,az:10, el:5, abs:true},
+  est:   {tg:[0,.74,0],           h:2.3, w:1.5,az:-16,el:6, abs:true},
   dana:  {tg:[-.126,.44,.059],    h:.27, w:.27,az:5,  el:2},
   stop:  {tg:[.118,.594,.058],    h:.25, w:.25,az:-14,el:2},
   bird:  {tg:[-.129,.662,.110],   h:.30, w:.30,az:15, el:6},
@@ -366,26 +448,28 @@ const SHOT={ // tg: titik sorot (dunia), h/w: tinggi/lebar bingkai, az/el: deraj
   mirror:{tg:[-.103,.955,.085],   h:.24, w:.24,az:-34,el:3},
   light: {tg:[.082,1.048,.015],   h:.36, w:.30,az:34, el:2}
 };
-const D=DURATION/15;
-const KEYS=[ // a = tiba, b = akhir tahan; transisi antar key = whip-pan
-  {s:'est',   a:0,    b:1.5, dz:{az:4}},
-  {s:'dana',  a:2.0,  b:3.2, dz:{az:-5}},
-  {s:'stop',  a:3.7,  b:4.8, dz:{az:6}},
-  {s:'bird',  a:5.3,  b:6.0, dz:{az:-4}},
-  {s:'arrow', a:6.5,  b:7.3, dz:{az:5}},
-  {s:'fst',   a:7.8,  b:8.6, dz:{az:-4}},
-  {s:'round', a:9.1,  b:9.9, dz:{az:4}},
-  {s:'mirror',a:10.2, b:11.4,dz:{az:32}},
-  {s:'light', a:11.9, b:13.6,dz:{az:-6}},
-  {s:'est',   a:15.0, b:15.0, dz:{az:0}}
-].map(k=>({...k,a:k.a*D,b:k.b*D}));
+const KEYS=[ // a = tiba, b = akhir tahan (kamera terus bergerak pelan saat tahan); transisi = whip-pan berlengkung
+  {s:'est',   a:0,    b:2.1,  dz:{az:26,push:.14,el:2}},
+  {s:'dana',  a:2.6,  b:3.7,  dz:{az:-12,push:.10}},
+  {s:'stop',  a:4.2,  b:5.2,  dz:{az:14,push:.10,roll:-1.4}},
+  {s:'bird',  a:5.7,  b:6.4,  dz:{az:-9,push:.08}},
+  {s:'arrow', a:6.9,  b:7.6,  dz:{az:10,push:.08}},
+  {s:'fst',   a:8.1,  b:8.9,  dz:{az:-10,push:.09,roll:1.4}},
+  {s:'round', a:9.4,  b:10.1, dz:{az:10,push:.09}},
+  {s:'mirror',a:10.6, b:11.8, dz:{az:36,push:.06,el:2}},
+  {s:'light', a:12.3, b:13.6, dz:{az:-12,push:.10,el:3}},
+  {s:'est',   a:15.0, b:15.0, dz:{}}
+];
+const cubeAt=KEYS.find(k=>k.s==='mirror').a-.5;
 const tanH=Math.tan(THREE.MathUtils.degToRad(VFOV/2));
-const ease4=p=>p<.5?8*p*p*p*p:1-8*Math.pow(1-p,4);
 const ease3=p=>p<.5?4*p*p*p:1-Math.pow(-2*p+2,3)/2;
+const easeBack=(p,k)=>{const c1=1.70158*k,c2=c1*1.525;p=clamp(p,0,1);
+  return p<.5?(Math.pow(2*p,2)*((c2+1)*2*p-c2))/2:(Math.pow(2*p-2,2)*((c2+1)*(p*2-2)+c2)+2)/2;};   // antisipasi + overshoot
 function fitDist(s,asp){return Math.max(s.h/(2*tanH), s.w/(2*tanH*asp))}
 function holdPose(i,u){
-  const k=KEYS[i],s=SHOT[k.s],asp=camera.aspect;
-  return {tg:new THREE.Vector3(s.tg[0],s.tg[1]+(s.abs?0:floatY),s.tg[2]),az:s.az+(k.dz.az||0)*u,el:s.el,dist:fitDist(s,asp)*(1-.06*u),roll:0};
+  const k=KEYS[i],s=SHOT[k.s],z=k.dz||{},asp=camera.aspect;
+  return {tg:new THREE.Vector3(s.tg[0],s.tg[1]+(s.abs?0:floatY),s.tg[2]),az:s.az+(z.az||0)*u,el:s.el+(z.el||0)*u,
+    dist:fitDist(s,asp)*(1-(z.push||0)*u),roll:THREE.MathUtils.degToRad((z.roll||0)*(u-.5)),fovBump:0,arc:0,arcUp:0};
 }
 function seqPose(t){
   t=clamp(t,0,DURATION);
@@ -394,11 +478,12 @@ function seqPose(t){
     if(t<=k.b||i===KEYS.length-1){ if(t>=k.a||i===0){const u=k.b>k.a?clamp((t-k.a)/(k.b-k.a),0,1):0;return holdPose(i,u);} }
     const n=KEYS[i+1];
     if(t>k.b&&t<n.a){
-      const dur=n.a-k.b,pr=(t-k.b)/dur,e=dur<.8?ease4(pr):ease3(pr),A=holdPose(i,1),B=holdPose(i+1,0);
-      const whip=dur<.8?1:.25,dir=Math.sign(B.tg.x-A.tg.x)||1;
+      const dur=n.a-k.b,pr=(t-k.b)/dur,whip=dur<.8?1:.3,e=easeBack(pr,dur<.8?.55:.4),A=holdPose(i,1),B=holdPose(i+1,0);
+      const dir=Math.sign(B.tg.x-A.tg.x)||(i%2?1:-1),bell=Math.sin(Math.PI*pr);
       return {tg:A.tg.lerp(B.tg,e),az:A.az+(B.az-A.az)*e,el:A.el+(B.el-A.el)*e,
         dist:Math.exp(Math.log(A.dist)+(Math.log(B.dist)-Math.log(A.dist))*e),
-        roll:-dir*THREE.MathUtils.degToRad(2.6)*Math.sin(Math.PI*e)*whip, fovBump:7*Math.sin(Math.PI*e)*whip};
+        roll:A.roll+(B.roll-A.roll)*e-dir*THREE.MathUtils.degToRad(3.0)*bell*whip,fovBump:9*bell*whip,
+        arc:dir*.16*bell*(whip+.3),arcUp:.05*bell*(whip+.3)};
     }
   }
   return holdPose(0,0);
@@ -406,10 +491,11 @@ function seqPose(t){
 function applyPose(P,t,breath){
   const az=THREE.MathUtils.degToRad(P.az),el=THREE.MathUtils.degToRad(P.el);
   const pos=new THREE.Vector3(Math.sin(az)*Math.cos(el),Math.sin(el),Math.cos(az)*Math.cos(el)).multiplyScalar(P.dist).add(P.tg);
-  const tg=P.tg.clone(); let roll=P.roll||0;
+  pos.x+=Math.cos(az)*P.arc*P.dist;pos.z-=Math.sin(az)*P.arc*P.dist;pos.y+=P.arcUp*P.dist;   // lintasan melengkung
+  const tg=P.tg.clone();let roll=P.roll||0;
   if(breath){ // handheld breathing
-    const s=.0035*P.dist,b=(k)=>Math.sin(t*1.9+k)*.6+Math.sin(t*.83+k*2.3)*.4;
-    pos.x+=b(0)*s;pos.y+=b(2)*s;pos.z+=b(4)*s;tg.x+=b(1)*s*.5;tg.y+=b(3)*s*.5;roll+=b(5)*THREE.MathUtils.degToRad(.12);
+    const s=.006*P.dist,b=k=>Math.sin(t*1.9+k)*.5+Math.sin(t*.83+k*2.3)*.35+Math.sin(t*3.1+k*.7)*.15;
+    pos.x+=b(0)*s;pos.y+=b(2)*s;pos.z+=b(4)*s;tg.x+=b(1)*s*.7;tg.y+=b(3)*s*.7;roll+=b(5)*THREE.MathUtils.degToRad(.28);
   }
   return {pos,tg,roll,fov:VFOV+(P.fovBump||0)};
 }
@@ -471,6 +557,8 @@ const motesMats=[];
 let bgPhoto=null,bgAsp=.667;
 const _d=new THREE.Vector3();
 let floater=null,reflG=null,reflM=null,floatY=FLOAT_H;
+let mirrorPivot=null,mirrorU1=null,mirrorU2=null,mirrorN=null,mirrorGm=null,mirrorRingM=null,mirrorCC=null,glintLight=null,islandGlow=null,envPano=null,cubeDone=false;
+const _p=new THREE.Vector3(),_q1=new THREE.Quaternion(),_q2=new THREE.Quaternion();
 let playing=true,camT=0,lampT=0,recording=false,cut=true,blendT=1,blendFrom=null;
 let prevTg=new THREE.Vector3(),prevDist=1,prevFov=VFOV,curTg=new THREE.Vector3(0,.6,0);
 let rec=null,chunks=[],recStart=0,recCv=null,recCtx=null;
@@ -560,52 +648,64 @@ async function init(){
   old.map.anisotropy=8;
   const mask=buildMask(old.map.image);
   const glassGeo=splitMirror(geo);
-  let gm=null,mirrorRing=null,glassMat=null;
+  const lensList=splitLenses(geo);   // lensa dipisah dari mesh utama → dinyalakan emisif
+  envPano=envSrc;
 
   const mainMat=new THREE.MeshStandardMaterial({map:old.map,normalMap:old.normalMap,normalScale:old.normalScale,
     metalnessMap:mask,roughnessMap:mask,metalness:1,roughness:1,envMap:envTex,envMapIntensity:1.3});
   floater=new THREE.Group();floater.position.y=FLOAT_H;scene.add(floater);
   const root=new THREE.Group();root.position.copy(MODEL_OFFSET);floater.add(root);
   const mainMesh=new THREE.Mesh(geo,mainMat);mainMesh.castShadow=mainMesh.receiveShadow=true;root.add(mainMesh);
+
+  lensList.forEach((L,i)=>{
+    if(!L)return;
+    L.mat=new THREE.MeshStandardMaterial({color:LENS_BASE[i],roughness:.1,metalness:0,emissive:new THREE.Color(0,0,0),emissiveIntensity:0,envMap:envTex,envMapIntensity:1.4});
+    const m=new THREE.Mesh(L.geo,L.mat);m.castShadow=true;root.add(m);
+  });
+
+  let glassMat=null;
   if(glassGeo){
+    const ud=glassGeo.userData;
     glassMat=new THREE.MeshPhysicalMaterial({color:0xfff6ee,map:null,metalness:1,roughness:.04,clearcoat:1,clearcoatRoughness:.02,
       envMap:envTex,envMapIntensity:2.2});
-    gm=new THREE.Mesh(glassGeo,glassMat);gm.castShadow=true;root.add(gm);
-    // bezel krom tipis di tepi kaca
-    const ud=glassGeo.userData;
-    mirrorRing=new THREE.Mesh(new THREE.TorusGeometry(ud.r*1.01,.0038,12,56),
+    mirrorPivot=new THREE.Group();mirrorPivot.position.copy(ud.c);root.add(mirrorPivot);
+    mirrorGm=new THREE.Mesh(glassGeo,glassMat);mirrorGm.castShadow=true;mirrorPivot.add(mirrorGm);
+    mirrorRingM=new THREE.Mesh(new THREE.TorusGeometry(ud.r,.0042,14,64),
       new THREE.MeshStandardMaterial({color:0xdfe5e8,metalness:1,roughness:.22,envMap:envTex,envMapIntensity:1.5}));
-    mirrorRing.position.copy(ud.c).addScaledVector(ud.n,.002);
-    mirrorRing.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),ud.n);root.add(mirrorRing);
+    mirrorRingM.position.copy(ud.n).multiplyScalar(.003);
+    mirrorRingM.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),ud.n);mirrorPivot.add(mirrorRingM);
+    mirrorN=ud.n.clone();
+    mirrorU1=new THREE.Vector3().crossVectors(ud.n,new THREE.Vector3(0,1,0)).normalize();
+    mirrorU2=new THREE.Vector3().crossVectors(ud.n,mirrorU1).normalize();
+    glintLight=new THREE.PointLight(0xfff2d8,1.3,1.0,2);scene.add(glintLight);   // kilau yang menyapu permukaan kaca
   } else console.warn('Disc kaca cembung tidak ketemu — cek MIRROR_UV.');
 
-  // pantulan siluet di air
+  // pantulan siluet tiang di air (ikut melayang)
   const refl=new THREE.Group();refl.scale.y=-1;refl.position.set(MODEL_OFFSET.x,2*WATER_Y-FLOAT_H,MODEL_OFFSET.z);scene.add(refl);reflG=refl;
   const rm=makeReflMat(old.map);reflM=rm;
   const r1=new THREE.Mesh(geo,rm);r1.renderOrder=3;r1.frustumCulled=false;refl.add(r1);
-  if(glassGeo){const r2=new THREE.Mesh(glassGeo,rm);r2.renderOrder=3;r2.frustumCulled=false;refl.add(r2);}
+  lensList.forEach(L=>{if(!L)return;const m=new THREE.Mesh(L.geo,rm);m.renderOrder=3;m.frustumCulled=false;refl.add(m);});
 
   // air + bayangan di air
   const water=makeWater();water.material.uniforms.uEnv.value=envSrc;scene.add(water);
   const sh=new THREE.Mesh(new THREE.PlaneGeometry(6,6),new THREE.ShadowMaterial({opacity:.24,color:0x08323f}));
   sh.rotation.x=-Math.PI/2;sh.position.y=WATER_Y+.002;sh.receiveShadow=true;sh.renderOrder=4;scene.add(sh);
 
-  scene.add(makeGrass());
-  const motes=makeMotes();motesMats.push(motes.material);scene.add(motes);
-  makeLamps(radialTex(),floater);updateLamps(0);
+  // pulau rumput + partikel
+  const glowTex=radialTex();
+  const isl=makeIsland(glowTex);scene.add(isl.group);islandGlow=isl.glow;
+  scene.add(makeMotes(IS_MOBILE?170:280,2.6,.05,2.0,.03,.011,[1,.93,.78]));
+  scene.add(makeMotes(IS_MOBILE?45:80,.62,ISLAND_TOP,FLOAT_H-ISLAND_TOP+.15,.05,.016,[1,.95,.75]));   // serbuk cahaya naik ke tiang
+  makeLamps(glowTex,floater,lensList);updateLamps(0);
 
-  // pantulan nyata untuk kaca cembung: render sekitar tiang ke cubemap kecil (sekali saja)
+  // pantulan nyata untuk kaca cembung (cubemap kecil; disegarkan sekali tiap putaran sebelum shot kaca)
   if(glassGeo){
     try{
-      floater.updateMatrixWorld(true);
-      const ud=glassGeo.userData,cp=ud.c.clone().addScaledVector(ud.n,.035);root.localToWorld(cp);
       const cr=new THREE.WebGLCubeRenderTarget(256,{type:THREE.HalfFloatType,generateMipmaps:true,minFilter:THREE.LinearMipmapLinearFilter});
-      const cc=new THREE.CubeCamera(.02,60,cr);cc.position.copy(cp);scene.add(cc);
-      gm.visible=false;mirrorRing.visible=false;
-      cc.update(renderer,scene);
-      gm.visible=true;mirrorRing.visible=true;scene.remove(cc);
+      mirrorCC=new THREE.CubeCamera(.02,60,cr);scene.add(mirrorCC);
+      updateMirrorCube();
       glassMat.envMap=cr.texture;glassMat.needsUpdate=true;
-    }catch(e){console.warn('Cubemap kaca gagal, pakai env biasa',e);if(gm){gm.visible=true;mirrorRing.visible=true;}}
+    }catch(e){console.warn('Cubemap kaca gagal, pakai env biasa',e);mirrorCC=null;}
   }
 
   // post-processing
@@ -623,6 +723,17 @@ async function init(){
   $('loader').classList.add('hide');
   setPlayUI();
   requestAnimationFrame(loop);
+}
+
+/* ================= PANTULAN KACA CEMBUNG ================= */
+function updateMirrorCube(){
+  if(!mirrorCC||!mirrorPivot)return;
+  floater.updateMatrixWorld(true);
+  mirrorPivot.getWorldPosition(_p);_p.addScaledVector(mirrorN,.06);mirrorCC.position.copy(_p);
+  const prev=scene.background;scene.background=envPano;   // di cubemap pakai panorama, bukan foto 2D
+  mirrorGm.visible=false;mirrorRingM.visible=false;
+  mirrorCC.update(renderer,scene);
+  scene.background=prev;mirrorGm.visible=true;mirrorRingM.visible=true;
 }
 
 /* ================= BACKGROUND FOTO (cover-fit + parallax) ================= */
@@ -645,7 +756,16 @@ function loop(now){
   const dt=Math.min((now-last)/1000,.05);last=now;
   U.uTime.value+=dt;
   if(floater){const tt=U.uTime.value;floatY=FLOAT_H+Math.sin(tt*.9)*.014+Math.sin(tt*1.7+1)*.004;
-    floater.position.y=floatY;reflG.position.y=2*WATER_Y-floatY;reflM.uniforms.uOff.value=floatY-WATER_Y;}
+    floater.position.y=floatY;reflG.position.y=2*WATER_Y-floatY;reflM.uniforms.uOff.value=floatY-WATER_Y;
+    if(islandGlow)islandGlow.material.opacity=.3+.09*Math.sin(tt*1.3)+.03*Math.sin(tt*3.1);
+    if(mirrorPivot){ // kaca cembung bergoyang halus + kilau menyapu
+      const a1=Math.sin(tt*.9)*.075+Math.sin(tt*2.3)*.018,a2=Math.cos(tt*.7)*.065+Math.sin(tt*1.9+1)*.015;
+      mirrorPivot.quaternion.copy(_q1.setFromAxisAngle(mirrorU1,a1).multiply(_q2.setFromAxisAngle(mirrorU2,a2)));
+      mirrorPivot.getWorldPosition(_p);
+      glintLight.position.set(_p.x+mirrorN.x*.42+mirrorU1.x*Math.sin(tt*1.15)*.30,_p.y+mirrorN.y*.42+Math.cos(tt*.8)*.14+mirrorU1.y*Math.sin(tt*1.15)*.30,
+        _p.z+mirrorN.z*.42+mirrorU1.z*Math.sin(tt*1.15)*.30);
+      glintLight.intensity=1.1+.5*Math.sin(tt*2.2);
+    }}
   // adaptif resolusi (hanya saat tidak merekam)
   if(!recording&&playing){fpsAcc+=dt;fpsN++;
     if(fpsN>=120){const avg=fpsAcc/fpsN;fpsAcc=0;fpsN=0;if(now>6000&&avg>.032&&pixelRatio>1.5){pixelRatio=Math.max(1.5,pixelRatio-.25);resize();}}}
@@ -657,6 +777,7 @@ function loop(now){
       const el=(performance.now()-recStart)/1000;$('recbadge').textContent='● REC 0:'+String(Math.floor(el)).padStart(2,'0')+' / 0:'+DURATION;
       if(camT>=DURATION){camT=DURATION;stopRecord();}
     } else if(camT>=DURATION){camT-=DURATION;lampT=camT;}
+    if(mirrorCC){if(camT<cubeAt-1)cubeDone=false;else if(!cubeDone&&camT>=cubeAt){cubeDone=true;updateLamps(lampT);updateMirrorCube();}}
     const P=seqPose(camT);S=applyPose(P,U.uTime.value,true);
     if(blendT<1){
       blendT=Math.min(1,blendT+dt/.8);const e=ease3(blendT);
