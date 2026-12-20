@@ -87,7 +87,7 @@ const HORIZON   = 0.50;                 // posisi garis cakrawala di bg.jpg (0 a
 const MODEL_OFFSET = new THREE.Vector3(-0.012, 0, 0.022); // pusatkan sumbu tiang ke (0,0)
 const WATER_Y   = 0.02;
 const ISLAND_R  = 1.05, ISLAND_TOP = 0.22;   // pulau rumput di tengah danau
-const FLOAT_H   = 0.02;                 // tiang melayang ±0.24 di atas puncak pulau
+let FLOAT_H   = 0.02;                 // tiang melayang ±0.24 di atas puncak pulau
 const MIRROR_UV = {u:0.455, v:0.515, r:0.066}; // lingkaran kaca cembung di atlas tekstur GLB
 const MIRROR_CURVE_R = 0.17;            // radius kelengkungan (normal dibuat cembung)
 const SILVER_METAL = 0.85, SILVER_ROUGH = 0.25;
@@ -420,9 +420,9 @@ function makeLamps(glowTex,parent,lensList){
 }
 // siklus 5 dtk (3× per video 15 dtk): hijau 0–2, kuning 2–3, merah 3–5, crossfade halus. Shot lampu (10.6–14 dtk) melihat hijau→kuning→merah
 function updateLamps(t){
-  const f=.15,P=3.6,p=(((t-9.4)%P)+P)%P;
+  const f=.12,P=2.8,p=(((t-11.0)%P)+P)%P;
   const win=(a,b)=>{let m=0;for(const o of[-P,0,P]){const x=p+o;m=Math.max(m,ss(a-f,a+f,x)*(1-ss(b-f,b+f,x)));}return m;};
-  const w=[win(2.0,3.6),win(1.3,2.0),win(0,1.3)],fl=.96+.04*Math.sin(t*11),L=new THREE.Color(0,0,0);let tot=0,best=-1,bv=0;
+  const w=[win(1.4,2.8),win(.9,1.4),win(0,.9)],fl=.96+.04*Math.sin(t*11),L=new THREE.Color(0,0,0);let tot=0,best=-1,bv=0;
   w.forEach((x,i)=>{const l=lamps[i];if(!l)return;
     l.mat.emissive.setRGB(LAMP_COL[i][0],LAMP_COL[i][1],LAMP_COL[i][2]);l.mat.emissiveIntensity=x*[1.5,2.4,1.2][i]*fl;
     l.halo.material.opacity=x*[.5,.6,.55][i]*fl;l.core.material.opacity=x;l.rh.material.opacity=0;
@@ -453,16 +453,14 @@ const SHOT={ // tg: titik sorot (dunia), h/w: tinggi/lebar bingkai, az/el: deraj
   light: {tg:[.082,1.048,.015],   h:.36, w:.30,az:34, el:2}
 };
 const KEYS=[ // a = tiba, b = akhir tahan (kamera terus bergerak pelan saat tahan); transisi = whip-pan berlengkung
-  {s:'est',   a:0,    b:2.4,  dz:{push:.10}},   // tiang diam di tengah jalan, kamera maju pelan
-  {s:'dana',  a:2.8,  b:3.4,  dz:{az:-12,push:.10}},
-  {s:'stop',  a:3.8,  b:4.4,  dz:{az:14,push:.10,roll:-1.4}},
-  {s:'bird',  a:4.8,  b:5.3,  dz:{az:-9,push:.08}},
-  {s:'arrow', a:5.7,  b:6.2,  dz:{az:10,push:.08}},
-  {s:'fst',   a:6.6,  b:7.1,  dz:{az:-10,push:.09,roll:1.4}},
-  {s:'round', a:7.5,  b:8.0,  dz:{az:10,push:.09}},
-  {s:'mirror',a:8.4,  b:9.4,  dz:{az:36,push:.06,el:2}},
-  {s:'light', a:9.8,  b:12.6, dz:{az:-14,push:.12,el:3}},   // hijau → kuning → merah
-  {s:'fin',   a:13.4, b:15.0, dz:{push:.15}}
+  {s:'est',   a:0,    b:1.6,  dz:{push:.08}},                       // 0–2.5  establishing
+  {s:'dana',  a:2.2,  b:4.2,  dz:{az:-24,push:.28}},                // 2.5–5  dolly-in + orbit ke DANA
+  {s:'stop',  a:4.6,  b:6.8,  dz:{az:28,push:.16,roll:-1.4}},       // 5–7.5  arc pan ke STOP
+  {s:'fst',   a:7.3,  b:8.2,  dz:{az:-12,push:.09,roll:1.2}},       // 7.5–10.5 rambu merah
+  {s:'bird',  a:8.5,  b:9.1,  dz:{az:10,push:.08}},                 //          rambu biru
+  {s:'mirror',a:9.4,  b:10.7, dz:{az:36,push:.06,el:2}},            //          kaca cembung
+  {s:'light', a:11.1, b:13.2, dz:{az:-14,push:.12,el:3}},           // 10.5–13.5 lampu: hijau→kuning→merah
+  {s:'est',   a:14.6, b:15.0, dz:{}}                                // 13.5–15 pull-back ke posisi awal
 ];
 const cubeAt=KEYS.find(k=>k.s==='mirror').a-.5;
 const tanH=Math.tan(THREE.MathUtils.degToRad(VFOV/2));
@@ -711,7 +709,7 @@ async function init(){
   // cahaya
   const sun=new THREE.DirectionalLight(0xffdcaa,3.2);
   sun.position.copy(SUN_DIR).multiplyScalar(6);sun.target.position.set(0,.55,0);scene.add(sun,sun.target);
-  sun.castShadow=true;sun.shadow.mapSize.set(IS_MOBILE?2048:4096,IS_MOBILE?2048:4096);
+  sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);
   Object.assign(sun.shadow.camera,{left:-2.2,right:2.2,top:2.2,bottom:-2.2,near:1,far:12});sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.bias=-.0004;sun.shadow.normalBias=.004;
   scene.add(new THREE.HemisphereLight(0xffd9b0,0x8a7a58,.65));
@@ -733,6 +731,10 @@ async function init(){
   floater=new THREE.Group();floater.position.y=FLOAT_H;scene.add(floater);
   const root=new THREE.Group();root.position.copy(MODEL_OFFSET);floater.add(root);
   const mainMesh=new THREE.Mesh(geo,mainMat);mainMesh.castShadow=mainMesh.receiveShadow=true;root.add(mainMesh);
+  { // kunci ke tanah: alas tiang (Box3) tepat di permukaan aspal, masuk 0.012 agar tidak ada celah
+    geo.computeBoundingBox();const bb=geo.boundingBox;
+    FLOAT_H=WATER_Y-bb.min.y-.012;floatY=FLOAT_H;floater.position.set(0,FLOAT_H,0);
+  }
 
   lensList.forEach((L,i)=>{
     if(!L)return;
@@ -744,7 +746,7 @@ async function init(){
   if(glassGeo){
     const ud=glassGeo.userData;
     glassMat=new THREE.MeshPhysicalMaterial({color:0xfff6ee,map:null,metalness:1,roughness:.04,clearcoat:1,clearcoatRoughness:.02,
-      envMap:envTex,envMapIntensity:2.2});
+      envMap:envTex,envMapIntensity:1.8});
     mirrorPivot=new THREE.Group();mirrorPivot.position.copy(ud.c);root.add(mirrorPivot);
     mirrorGm=new THREE.Mesh(glassGeo,glassMat);mirrorGm.castShadow=true;mirrorPivot.add(mirrorGm);
     mirrorRingM=new THREE.Mesh(new THREE.TorusGeometry(ud.r,.0042,14,64),
@@ -766,12 +768,32 @@ async function init(){
   // air + bayangan di air
   const water=makeWater();water.material.uniforms.uEnv.value=envSrc;scene.add(water);water.visible=false;reflG.visible=false;
   const sh=new THREE.Mesh(new THREE.PlaneGeometry(6,6),new THREE.ShadowMaterial({opacity:.38,color:0x1c120a}));
-  { // bayangan kontak lembut di aspal: tiang menyatu dengan jalan
-    const cc=document.createElement('canvas');cc.width=cc.height=128;const cg=cc.getContext('2d');
-    const gr=cg.createRadialGradient(64,64,0,64,64,64);gr.addColorStop(0,'rgba(0,0,0,.85)');gr.addColorStop(.35,'rgba(0,0,0,.5)');gr.addColorStop(1,'rgba(0,0,0,0)');
-    cg.fillStyle=gr;cg.fillRect(0,0,128,128);
-    const ct=new THREE.Mesh(new THREE.PlaneGeometry(.55,.55),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(cc),transparent:true,depthWrite:false,toneMapped:false}));
-    ct.rotation.x=-Math.PI/2;ct.position.set(0,WATER_Y+.004,0);ct.renderOrder=4;scene.add(ct);
+  { // jangkar di aspal: bayangan kontak berlapis + retakan + debu + kilau basah tipis
+    const mkTex=(draw,sz=256)=>{const c=document.createElement('canvas');c.width=c.height=sz;draw(c.getContext('2d'),sz);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.NoColorSpace;return t;};
+    const radial=mkTex((g,S)=>{const gr=g.createRadialGradient(S/2,S/2,0,S/2,S/2,S/2);gr.addColorStop(0,'rgba(255,255,255,1)');gr.addColorStop(.4,'rgba(255,255,255,.55)');gr.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=gr;g.fillRect(0,0,S,S);},128);
+    const flat=(w,l,mat,y,ro)=>{const gm=new THREE.PlaneGeometry(w,l);gm.rotateX(-Math.PI/2);const m=new THREE.Mesh(gm,mat);m.position.y=y;m.renderOrder=ro;scene.add(m);return m;};
+    const shMat=(op)=>new THREE.MeshBasicMaterial({map:radial,color:0x000000,transparent:true,opacity:op,depthWrite:false,toneMapped:false});
+    flat(.30,.30,shMat(.95),WATER_Y+.003,4);flat(.62,.62,shMat(.55),WATER_Y+.0025,4);flat(1.1,1.1,shMat(.28),WATER_Y+.002,4);
+    // bayangan memanjang lembut searah menjauhi matahari
+    const dx=-SUN_DIR.x,dz=-SUN_DIR.z,dl=Math.hypot(dx,dz),th=Math.atan2(-dx/dl,-dz/dl);
+    const lg=flat(.55,2.6,shMat(.30),WATER_Y+.0015,4);lg.rotation.y=th;lg.position.x=dx/dl*1.1;lg.position.z=dz/dl*1.1;
+    // retakan aspal + debu/pasir di pangkal
+    let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+    const crack=mkTex((g,S)=>{const c=S/2,ppm=S/1.3;
+      const gr=g.createRadialGradient(c,c,0,c,c,.34*ppm);gr.addColorStop(0,'rgba(205,185,145,.30)');gr.addColorStop(1,'rgba(205,185,145,0)');g.fillStyle=gr;g.fillRect(0,0,S,S);
+      g.lineCap='round';g.lineJoin='round';
+      for(const r0 of [.19,.27]){g.beginPath();for(let i=0;i<=48;i++){const a=i/48*Math.PI*2,r=(r0+(rnd()-.5)*.035)*ppm;const x=c+Math.cos(a)*r,y=c+Math.sin(a)*r;i?g.lineTo(x,y):g.moveTo(x,y);}
+        g.strokeStyle='rgba(0,0,0,.34)';g.lineWidth=1.4;g.stroke();}
+      for(let k=0;k<8;k++){let a=rnd()*Math.PI*2,r=.17*ppm;g.beginPath();g.moveTo(c+Math.cos(a)*r,c+Math.sin(a)*r);
+        const n=5+Math.floor(rnd()*5);for(let i=0;i<n;i++){a+=(rnd()-.5)*.5;r+=(.02+rnd()*.03)*ppm;g.lineTo(c+Math.cos(a)*r,c+Math.sin(a)*r);}
+        g.strokeStyle='rgba(0,0,0,.5)';g.lineWidth=1.2+rnd();g.stroke();}
+      for(let i=0;i<420;i++){const a=rnd()*Math.PI*2,r=(.11+Math.pow(rnd(),1.6)*.32)*ppm,sz=.6+rnd()*1.8;
+        g.fillStyle='rgba('+(190+rnd()*40|0)+','+(165+rnd()*35|0)+','+(120+rnd()*30|0)+','+(.25+rnd()*.5)+')';g.fillRect(c+Math.cos(a)*r,c+Math.sin(a)*r,sz,sz);}
+    },512);
+    flat(1.3,1.3,new THREE.MeshBasicMaterial({map:crack,transparent:true,depthWrite:false,toneMapped:false}),WATER_Y+.004,4);
+    // kilau aspal basah tipis: langit hangat + garis kuning lampu memanjang ke arah kamera
+    flat(1.9,1.4,new THREE.MeshBasicMaterial({map:radial,color:0xffd9a0,transparent:true,opacity:.13,blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false}),WATER_Y+.006,5);
+    flat(.22,1.9,new THREE.MeshBasicMaterial({map:radial,color:0xffd25a,transparent:true,opacity:.10,blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false}),WATER_Y+.0065,5).position.z=.95;
   }
   sh.rotation.x=-Math.PI/2;sh.position.y=WATER_Y+.002;sh.receiveShadow=true;sh.renderOrder=4;scene.add(sh);
 
