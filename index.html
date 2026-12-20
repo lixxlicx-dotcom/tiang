@@ -119,7 +119,7 @@ controls.enableDamping = true; controls.dampingFactor = 0.08; controls.rotateSpe
 controls.minDistance = 0.25; controls.maxDistance = 7; controls.maxPolarAngle = Math.PI*0.53;
 controls.enabled = false;
 
-const U = {uTime:{value:0}, uLampCol:{value:new THREE.Vector3(0.18, 0.34, 0.52)}};
+const U = {uTime:{value:0}};
 
 /* ================= PANORAMA DARI bg.jpg ================= */
 function makePano(img, withSun, tint){
@@ -249,19 +249,18 @@ function splitLenses(geo){
   });
 }
 
-/* ================= AIR (FBM RIPPLE + RING + FRESNEL + PANTULAN LAMPU) ================= */
+/* ================= AIR RL (GENANGAN GELAP + PANTULAN NETRAL, TANPA GANTI WARNA) ================= */
 function makeWater(){
   const mat=new THREE.ShaderMaterial({
     transparent:false,depthWrite:true,
     uniforms:{
       uTime:U.uTime,
       uEnv:{value:null},
-      uLampCol:U.uLampCol,
       uL:{value:new THREE.Vector3(-2.6,3.4,4.2).normalize()}
     },
     vertexShader:`varying vec3 vW;void main(){vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`,
     fragmentShader:`
-      uniform float uTime;uniform sampler2D uEnv;uniform vec3 uLampCol,uL;varying vec3 vW;
+      uniform float uTime;uniform sampler2D uEnv;uniform vec3 uL;varying vec3 vW;
       float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453123);}
       float vnoise(vec2 p){
         vec2 i=floor(p),f=fract(p);
@@ -275,84 +274,89 @@ function makeWater(){
       float fbm(vec2 p){
         float v=0.,a=.5;
         mat2 rot=mat2(.8,.6,-.6,.8);
-        for(int i=0;i<3;i++){v+=a*vnoise(p);p=rot*p*2.07;a*=.5;}
+        for(int i=0;i<3;i++){v+=a*vnoise(p);p=rot*p*2.13;a*=.5;}
         return v;
       }
       float rings(vec2 p){
         float r=length(p),h=0.;
-        for(int i=0;i<4;i++){
-          float ph=fract(uTime*.14+float(i)*.25);
-          float R=.14+ph*2.4;
-          float env=exp(-pow((r-R)/.085,2.))*(1.-ph)*(1.-ph);
-          h+=sin((r-R)*46.)*env;
+        for(int i=0;i<3;i++){
+          float ph=fract(uTime*.11+float(i)/3.);
+          float R=.14+ph*2.6;
+          float env=exp(-pow((r-R)/.09,2.))*(1.-ph)*(1.-ph);
+          h+=sin((r-R)*38.)*env;
         }
-        return h*.0065;
+        return h*.0028;
       }
       float H(vec2 p){
         float t=uTime;
-        vec2 q=p;
-        q.x+=t*.06; q.y-=t*.04;
-        float swell=sin(dot(p,vec2(1.4,0.8))-t*1.15)*.012;
-        float n1=fbm(q*1.65+vec2(t*.04,-t*.03));
-        float n2=fbm(p*5.8-vec2(t*.14,t*.10));
-        return swell + n1*.045 + n2*.014 + rings(p);
+        float n1=fbm(p*2.6+vec2(t*.035,-t*.025));
+        float n2=vnoise(p*14.0-vec2(t*.12,t*.09));
+        float n3=vnoise(p*29.0+vec2(-t*.18,t*.14));
+        return (n1-.5)*.018 + (n2-.5)*.008 + (n3-.5)*.0035 + rings(p);
       }
       vec2 eq(vec3 d){return vec2(atan(d.z,d.x)*.15915494+.5,asin(clamp(d.y,-1.,1.))*.31830989+.5);}
       void main(){
         vec2 p=vW.xz;
-        float e=.012,h0=H(p);
+        float e=.015,h0=H(p);
         vec3 N=normalize(vec3(-(H(p+vec2(e,0.))-h0)/e, 1., -(H(p+vec2(0.,e))-h0)/e));
         vec3 V=normalize(cameraPosition-vW);
         float NoV=max(dot(N,V),0.);
-        float F=.025+.975*pow(1.-NoV,4.2);
+        float F=pow(1.-NoV,3.2);
 
         vec3 R=reflect(-V,N);R.y=abs(R.y);
-        vec3 env=textureLod(uEnv,eq(normalize(R)),1.8).rgb;
+        vec3 envRefl=textureLod(uEnv,eq(normalize(R)),0.6).rgb;
 
-        vec3 abyss=vec3(.008,.020,.038);
-        vec3 mid=vec3(.024,.068,.105);
-        float radial=length(p);
-        float caust=pow(abs(sin(fbm(p*4.5+uTime*.18)*18.0)),10.0)*(1.-smoothstep(.4,3.8,radial));
-        vec3 waterCol=mix(abyss,mid,clamp(F*.75+.15,0.,1.));
-        waterCol+=env*(.35+.65*F);
-        waterCol+=uLampCol*exp(-radial*.55)*.32;
-        waterCol+=vec3(.18,.38,.52)*caust*.22;
+        vec3 puddleDark=vec3(.004,.009,.016);
+        vec3 puddleMid =vec3(.018,.042,.068);
+        float r=length(p);
+
+        // Streak pantulan netral kebiruan (tidak ikut ganti-ganti warna lampu)
+        vec2 toCam=normalize(cameraPosition.xz+vec2(1e-4));
+        float along=dot(p,toCam);
+        float across=abs(dot(p,vec2(-toCam.y,toCam.x)));
+        float streakMask=smoothstep(-.4,2.8,along)*exp(-across*2.2)*exp(-r*.22);
+        float streakRip=.65+.35*sin(p.y*28.+N.x*90.+uTime*2.0);
+        vec3 neutralStreak=vec3(.12,.22,.34)*streakMask*streakRip*.55;
+
+        vec3 col=mix(puddleDark,puddleMid,F*.55);
+        col+=envRefl*mix(.12,.85,F)*.75;
+        col+=neutralStreak;
 
         vec3 Hh=normalize(V+uL);
-        float micro=smoothstep(.42,.82,vnoise(p*9.5+uTime*.35));
-        float spec=pow(max(dot(N,Hh),0.),620.)*micro*1.35;
-        waterCol+=vec3(.88,.95,1.0)*spec;
+        float glint=pow(max(dot(N,Hh),0.),900.)*smoothstep(.55,.85,vnoise(p*18.+uTime*.4))*1.2;
+        col+=vec3(.92,.97,1.0)*glint;
 
-        float baseAO=exp(-radial*1.75);
-        waterCol=mix(waterCol,vec3(.003,.007,.014),baseAO*.78);
+        float ao=exp(-r*2.4);
+        col=mix(col,vec3(.001,.002,.004),ao*.88);
 
         float camDist=length(vW.xz-cameraPosition.xz);
-        float fog=smoothstep(4.5,24.0,camDist);
-        waterCol=mix(waterCol,vec3(0.,0.,0.),fog);
+        float horizonFade=smoothstep(2.2,11.5,camDist);
+        col=mix(col,vec3(0.,0.,0.),horizonFade);
 
-        gl_FragColor=vec4(waterCol,1.0);
+        gl_FragColor=vec4(col,1.0);
       }`
   });
   const m=new THREE.Mesh(new THREE.PlaneGeometry(120,120,1,1),mat);
   m.rotation.x=-Math.PI/2;m.position.y=WATER_Y;m.renderOrder=2;return m;
 }
 
-/* ================= PANTULAN SILUET TIANG DI AIR ================= */
+/* ================= PANTULAN SILUET TIANG DI AIR (NETRAL, TANPA GANTI WARNA) ================= */
 function makeReflMat(map){
   return new THREE.ShaderMaterial({
     transparent:true,depthWrite:false,
-    uniforms:{uTime:U.uTime,uMap:{value:map},uWater:{value:WATER_Y},uOff:{value:FLOAT_H-WATER_Y},uOp:{value:.92},uTint:{value:new THREE.Color(.52,.72,.95)}},
+    uniforms:{uTime:U.uTime,uMap:{value:map},uWater:{value:WATER_Y},uOff:{value:FLOAT_H-WATER_Y},uOp:{value:.85},uTint:{value:new THREE.Color(.45,.68,.95)}},
     vertexShader:`uniform float uTime,uWater;varying vec2 vUv;varying float vD;varying float vF;
       void main(){vUv=uv;vec4 w=modelMatrix*vec4(position,1.);float d=max(uWater-w.y,0.);
-        float k=min(d*6.5,1.);
-        float wob=(sin(w.y*34.+uTime*2.1+w.x*9.)*.005+sin(w.y*68.-uTime*1.5+w.z*7.)*.0028)*3.6;
-        w.x+=wob*k;w.z+=wob*.65*k;vD=d;
-        vec3 V=normalize(cameraPosition-w.xyz);vF=.52+.48*pow(1.-abs(V.y),1.15);
+        float k=min(d*5.5,1.);
+        float wob=(sin(w.y*42.+uTime*2.2+w.x*14.)*.0032+sin(w.y*86.-uTime*1.7+w.z*11.)*.0018)*2.8;
+        w.x+=wob*k;w.z+=wob*.6*k;vD=d;
+        vec3 V=normalize(cameraPosition-w.xyz);vF=.35+.65*pow(1.-abs(V.y),1.4);
         gl_Position=projectionMatrix*viewMatrix*w;}`,
     fragmentShader:`uniform sampler2D uMap;uniform float uOp,uOff,uTime;uniform vec3 uTint;varying vec2 vUv;varying float vD;varying float vF;
       void main(){if(vD<=0.)discard;vec3 c=texture2D(uMap,vUv).rgb*uTint;
-        float band=.72+.28*sin(vD*66.+uTime*1.8)*.7+.15*sin(vD*21.-uTime*1.2);
-        gl_FragColor=vec4(c,exp(-max(vD-uOff,0.)*1.55)*uOp*vF*band);}`
+        float rip=.76+.24*sin(vD*95.+uTime*2.1);
+        float fade=exp(-max(vD-uOff,0.)*2.1);
+        gl_FragColor=vec4(c,fade*uOp*vF*rip);}`
   });
 }
 
@@ -391,14 +395,11 @@ function updateLamps(t){
   const f=.12,P=2.8,p=(((t-11.0)%P)+P)%P;
   const win=(a,b)=>{let m=0;for(const o of[-P,0,P]){const x=p+o;m=Math.max(m,ss(a-f,a+f,x)*(1-ss(b-f,b+f,x)));}return m;};
   const w=[win(1.4,2.8),win(.9,1.4),win(0,.9)];
-  let rA=0.14,gA=0.28,bA=0.45;
   w.forEach((x,i)=>{const l=lamps[i];if(!l)return;
     l.mat.emissive.setRGB(LAMP_COL[i][0],LAMP_COL[i][1],LAMP_COL[i][2]);
     l.mat.emissiveIntensity=x*[1.0,1.3,.9][i];
-    rA+=LAMP_COL[i][0]*x*.55; gA+=LAMP_COL[i][1]*x*.55; bA+=LAMP_COL[i][2]*x*.55;
-    if(l.rmat)l.rmat.uniforms.uTint.value.setRGB(.35+LAMP_COL[i][0]*x*1.4,.45+LAMP_COL[i][1]*x*1.4,.7+LAMP_COL[i][2]*x*1.4);
+    if(l.rmat)l.rmat.uniforms.uTint.value.setRGB(.45,.68,.95);
   });
-  U.uLampCol.value.set(rA,gA,bA);
 }
 
 /* ================= SEKUEN KAMERA ================= */
@@ -715,7 +716,7 @@ async function init(){
   if(glassGeo){
     const ud=glassGeo.userData;
     glassMat=new THREE.MeshPhysicalMaterial({color:0xfff6ee,map:null,metalness:1,roughness:.04,clearcoat:1,clearcoatRoughness:.02,
-      envMap:envTex,envMapIntensity:1.4});
+      envMap:envTex,envMapIntensity:1.0});
     mirrorPivot=new THREE.Group();mirrorPivot.position.copy(ud.c);root.add(mirrorPivot);
     mirrorGm=new THREE.Mesh(glassGeo,glassMat);mirrorGm.castShadow=true;mirrorPivot.add(mirrorGm);
     mirrorRingM=new THREE.Mesh(new THREE.TorusGeometry(ud.r,.0042,14,64),
@@ -734,7 +735,7 @@ async function init(){
   lensList.forEach(L=>{if(!L)return;const rl=makeReflMat(old.map);rl.uniforms.uOp.value=.8;L.rmat=rl;const m=new THREE.Mesh(L.geo,rl);m.renderOrder=3;m.frustumCulled=false;refl.add(m);});
 
   const water=makeWater();water.material.uniforms.uEnv.value=envSrc;scene.add(water);
-  reflM.uniforms.uTint.value.set(.5,.66,.95);reflM.uniforms.uOp.value=.82;
+  reflM.uniforms.uTint.value.set(.45,.68,.95);reflM.uniforms.uOp.value=.82;
   scene.add(makeMotes(IS_MOBILE?120:220,3.2,.01,.50,.016,.011,[.35,.55,.8]));
 
   const radial=radialTex();
