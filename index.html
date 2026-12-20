@@ -81,7 +81,7 @@ try{Object.defineProperty(window,'createImageBitmap',{value:undefined,configurab
 const Q = new URLSearchParams(location.search);
 const MODEL_URL = './tiang.glb';
 const BG_URLS   = ['./bg.JPG','./bg.jpg','./bg.jpeg']; // dicoba berurutan (GitHub membedakan huruf besar/kecil)
-const DURATION  = 15;                   // detik
+const DURATION  = 24;                   // detik
 const PANORAMA_FIX = Q.get('raw') ? false : true;  // true: foto portrait diubah jadi panorama equirect yang horizonnya pas
 const HORIZON   = 0.50;                 // posisi garis cakrawala di bg.jpg (0 atas – 1 bawah)
 const MODEL_OFFSET = new THREE.Vector3(-0.012, 0, 0.022); // pusatkan sumbu tiang ke (0,0)
@@ -410,7 +410,7 @@ function makeLamps(glowTex,parent,lensList){
     const pos=L.c.clone().add(MODEL_OFFSET).addScaledVector(L.n,.03);
     const mk=(scale,mult,order,test)=>{
       const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,color:new THREE.Color(col[0]*mult,col[1]*mult,col[2]*mult),
-        blending:THREE.AdditiveBlending,transparent:true,depthWrite:false,depthTest:test,opacity:0}));
+        blending:THREE.CustomBlending,blendEquation:THREE.AddEquation,blendSrc:THREE.SrcAlphaFactor,blendDst:THREE.OneFactor,blendSrcAlpha:THREE.ZeroFactor,blendDstAlpha:THREE.OneFactor,transparent:true,depthWrite:false,depthTest:test,opacity:0}));
       sp.scale.setScalar(scale);sp.renderOrder=order;return sp;};
     const halo=mk(.15,1,8,true),core=mk(.05,1.4,9,true),rh=mk(.3,1,3,true);
     halo.position.copy(pos);core.position.copy(pos);parent.add(halo,core);scene.add(rh);
@@ -420,13 +420,13 @@ function makeLamps(glowTex,parent,lensList){
 }
 // siklus 5 dtk (3× per video 15 dtk): hijau 0–2, kuning 2–3, merah 3–5, crossfade halus. Shot lampu (10.6–14 dtk) melihat hijau→kuning→merah
 function updateLamps(t){
-  const f=.15,P=3.6,p=(((t-10.5)%P)+P)%P;
+  const f=.15,P=3.6,p=(((t-17.7)%P)+P)%P;
   const win=(a,b)=>{let m=0;for(const o of[-P,0,P]){const x=p+o;m=Math.max(m,ss(a-f,a+f,x)*(1-ss(b-f,b+f,x)));}return m;};
   const w=[win(2.0,3.6),win(1.3,2.0),win(0,1.3)],fl=.96+.04*Math.sin(t*11),L=new THREE.Color(0,0,0);let tot=0,best=-1,bv=0;
   w.forEach((x,i)=>{const l=lamps[i];if(!l)return;
-    l.mat.emissive.setRGB(LAMP_COL[i][0],LAMP_COL[i][1],LAMP_COL[i][2]);l.mat.emissiveIntensity=x*[1.5,2.4,2.0][i]*fl;
-    l.halo.material.opacity=x*[.6,.8,.8][i]*fl;l.core.material.opacity=x;l.rh.material.opacity=0;
-    l.halo.scale.setScalar(.13+.05*x);
+    l.mat.emissive.setRGB(LAMP_COL[i][0],LAMP_COL[i][1],LAMP_COL[i][2]);l.mat.emissiveIntensity=x*[1.5,2.4,1.2][i]*fl;
+    l.halo.material.opacity=x*[.5,.6,.55][i]*fl;l.core.material.opacity=x;l.rh.material.opacity=0;
+    l.halo.scale.setScalar(.10+.03*x);
     l.rh.position.set(l.pos.x,2*WATER_Y-(l.pos.y+floatY),l.pos.z);
     const c=LAMP_COL[i];L.r+=c[0]*x;L.g+=c[1]*x;L.b+=c[2]*x;tot+=x;if(x>bv){bv=x;best=i;}});
   if(best<0)return;
@@ -435,9 +435,9 @@ function updateLamps(t){
 
 /* ================= SEKUEN KAMERA ================= */
 const SHOT={ // tg: titik sorot (dunia), h/w: tinggi/lebar bingkai, az/el: derajat
-  op:    {tg:[0,.86,0], h:0, w:0, az:-9, el:0, dist:9.5, abs:true},
-  fin:   {tg:[0,.86,0], h:0, w:0, az:0,  el:0, dist:4.0, abs:true},
-  est:   {tg:[0,.86,0], h:0, w:0, az:0,  el:0, dist:4.9, abs:true},
+  op:    {tg:[-2.05,.59,0], h:0, w:0, az:-7, el:0, dist:14, abs:true},
+  fin:   {tg:[0,.86,0], h:0, w:0, az:0,  el:0, dist:3.6, abs:true},
+  est:   {tg:[-1.14,.59,0], h:0, w:0, az:0, el:0, dist:7.8, abs:true},
   dana:  {tg:[-.126,.44,.059],    h:.27, w:.27,az:5,  el:2},
   stop:  {tg:[.118,.594,.058],    h:.25, w:.25,az:-14,el:2},
   bird:  {tg:[-.129,.662,.110],   h:.30, w:.30,az:15, el:6},
@@ -448,17 +448,17 @@ const SHOT={ // tg: titik sorot (dunia), h/w: tinggi/lebar bingkai, az/el: deraj
   light: {tg:[.082,1.048,.015],   h:.36, w:.30,az:34, el:2}
 };
 const KEYS=[ // a = tiba, b = akhir tahan (kamera terus bergerak pelan saat tahan); transisi = whip-pan berlengkung
-  {s:'op',    a:0,    b:0,    dz:{}},   // pembuka: kamera berjalan maju menuju tiang
-  {s:'est',   a:2.5,  b:3.0,  dz:{az:2,push:.03}},
-  {s:'dana',  a:3.4,  b:4.1,  dz:{az:-12,push:.10}},
-  {s:'stop',  a:4.5,  b:5.2,  dz:{az:14,push:.10,roll:-1.4}},
-  {s:'bird',  a:5.55, b:6.05, dz:{az:-9,push:.08}},
-  {s:'arrow', a:6.4,  b:6.9,  dz:{az:10,push:.08}},
-  {s:'fst',   a:7.25, b:7.85, dz:{az:-10,push:.09,roll:1.4}},
-  {s:'round', a:8.2,  b:8.8,  dz:{az:10,push:.09}},
-  {s:'mirror',a:9.2,  b:10.2, dz:{az:36,push:.06,el:2}},
-  {s:'light', a:10.6, b:12.9, dz:{az:-14,push:.12,el:3}},   // hijau → kuning → merah
-  {s:'fin',   a:14.0, b:15.0, dz:{push:.12}}                 // penutup: kamera maju pelan ke tiang lalu fade out
+  {s:'op',    a:0,    b:0,    dz:{}},   // kamera mulai jauh, berjalan pelan menuju tiang di pinggir jalan
+  {s:'est',   a:6.0,  b:6.8,  dz:{az:2,push:.03}},
+  {s:'dana',  a:7.8,  b:8.4,  dz:{az:-12,push:.10}},
+  {s:'stop',  a:9.2,  b:9.8,  dz:{az:14,push:.10,roll:-1.4}},
+  {s:'bird',  a:10.6, b:11.1, dz:{az:-9,push:.08}},
+  {s:'arrow', a:11.9, b:12.4, dz:{az:10,push:.08}},
+  {s:'fst',   a:13.2, b:13.8, dz:{az:-10,push:.09,roll:1.4}},
+  {s:'round', a:14.6, b:15.2, dz:{az:10,push:.09}},
+  {s:'mirror',a:16.0, b:17.2, dz:{az:36,push:.06,el:2}},
+  {s:'light', a:18.0, b:21.0, dz:{az:-14,push:.12,el:3}},   // hijau → kuning → merah
+  {s:'fin',   a:22.6, b:24.0, dz:{push:.15}}
 ];
 const cubeAt=KEYS.find(k=>k.s==='mirror').a-.5;
 const tanH=Math.tan(THREE.MathUtils.degToRad(VFOV/2));
@@ -810,7 +810,7 @@ function updateMirrorCube(){
 /* ================= BACKGROUND FOTO (cover-fit + parallax) ================= */
 function updateBg(){
   if(!bgPhoto)return;
-  const dd=camera.position.distanceTo(curTg),zoom=clamp(Math.pow(7/dd,.42),1,2.0),A=vw/vh;let rx,ry;   // dekat foto asli saat shot pembuka
+  const dd=camera.position.distanceTo(curTg),zoom=clamp(Math.pow(7.8/dd,.42),1,2.0),A=vw/vh;let rx,ry;   // dekat foto asli saat shot pembuka
   if(A<bgAsp){ry=1/zoom;rx=ry*A/bgAsp;}else{rx=1/zoom;ry=rx*bgAsp/A;}
   camera.getWorldDirection(_d);
   const pitch=Math.asin(clamp(_d.y,-1,1)),yaw=Math.atan2(_d.x,-_d.z);
@@ -885,7 +885,7 @@ function step(dt,now){
 
   updateBg();
   {const fu=finalPass.uniforms;fu.uTime.value=U.uTime.value;let fd=0,ta=0;
-    if(playing||recording){const ct=camT;fd=ss(13.7,14.9,ct);ta=0;}
+    if(playing||recording){const ct=camT;fd=ss(DURATION-1.4,DURATION-.1,ct);ta=0;}
     fu.uFade.value=fd;fu.uTitleA.value=clamp(ta,0,1);
     fu.uTitleSize.value.set(.8,.8*(384/1024)*(vw/vh));}
   composer.render(dt);
