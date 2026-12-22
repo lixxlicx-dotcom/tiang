@@ -19,11 +19,12 @@
   #loader .bar i{display:block;height:100%;width:0;background:#fff;transition:width .2s}
   #loader .e{max-width:300px;text-align:center;font-size:13px;line-height:1.5;color:#7a1b1b;background:rgba(255,255,255,.88);
     padding:10px 14px;border-radius:12px;display:none}
-  #ui{position:fixed;left:50%;bottom:calc(16px + var(--safe-b));transform:translateX(-50%);display:flex;gap:8px;z-index:10;
+  #ui{position:fixed;left:50%;bottom:calc(16px + var(--safe-b));transform:translateX(-50%);display:flex;gap:6px;z-index:10;
     padding:6px;border-radius:999px;background:rgba(18,40,58,.38);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
-    border:1px solid rgba(255,255,255,.22)}
-  #ui button{appearance:none;border:0;background:rgba(255,255,255,.14);color:#fff;font:600 13px/1 inherit;
-    padding:12px 15px;border-radius:999px;display:flex;align-items:center;gap:7px;cursor:pointer;white-space:nowrap}
+    border:1px solid rgba(255,255,255,.22);max-width:96vw;overflow-x:auto;scrollbar-width:none}
+  #ui::-webkit-scrollbar{display:none}
+  #ui button{appearance:none;border:0;background:rgba(255,255,255,.14);color:#fff;font:600 12px/1 inherit;
+    padding:11px 13px;border-radius:999px;display:flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap;flex:0 0 auto}
   #ui button:active{background:rgba(255,255,255,.34)}
   #ui button:disabled{opacity:.4}
   #ui button.rec{background:rgba(220,50,50,.85)}
@@ -49,21 +50,23 @@
 <body>
 <canvas id="c"></canvas>
 <audio id="bgm" preload="auto" loop playsinline crossorigin="anonymous"></audio>
+<input id="pickAudioBar" type="file" accept="audio/*" style="display:none">
 
 <div id="loader"><div class="t">Memuat tiang…</div><div class="bar"><i id="lbar"></i></div><div class="e" id="lerr"></div></div>
 <div id="recbadge">● REC 0:00</div>
 <div id="toast"></div>
 
 <div id="ui">
-  <button id="bPlay"><svg viewBox="0 0 16 16" id="icPlay"><path d="M3 2h4v12H3zM9 2h4v12H9z"/></svg><span id="lPlay">Pause</span></button>
-  <button id="bAudio"><svg viewBox="0 0 16 16" id="icAudio"><path d="M2 6h3l4-3v10L5 10H2z"/></svg><span id="lAudio">Lagu</span></button>
-  <button id="bReset"><svg viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 0 6 6h-2a4 4 0 1 1-1.2-2.8L9 7h5V2l-1.7 1.7A6 6 0 0 0 8 2z"/></svg>Reset</button>
-  <button id="bRec"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5"/></svg><span id="lRec">Unduh Video</span></button>
+  <button id="bPlay" type="button"><svg viewBox="0 0 16 16" id="icPlay"><path d="M3 2h4v12H3zM9 2h4v12H9z"/></svg><span id="lPlay">Pause</span></button>
+  <button id="bAudio" type="button"><svg viewBox="0 0 16 16" id="icAudio"><path d="M2 6h3l4-3v10L5 10H2z"/></svg><span id="lAudio">Lagu</span></button>
+  <button id="bPickAudio" type="button"><svg viewBox="0 0 16 16"><path d="M9 2l5 2v3l-4-1.2V11a3 3 0 1 1-2-2.8V2z"/></svg>Pilih Lagu</button>
+  <button id="bReset" type="button"><svg viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 0 6 6h-2a4 4 0 1 1-1.2-2.8L9 7h5V2l-1.7 1.7A6 6 0 0 0 8 2z"/></svg>Reset</button>
+  <button id="bRec" type="button"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5"/></svg><span id="lRec">Unduh Video</span></button>
 </div>
 
 <div id="modal">
   <video id="vid" controls playsinline loop></video>
-  <div class="row"><a id="dl" class="p" download>Simpan video</a><button id="shr">Bagikan</button><button id="cls">Tutup</button></div>
+  <div class="row"><a id="dl" class="p" download>Simpan video</a><button id="shr" type="button">Bagikan</button><button id="cls" type="button">Tutup</button></div>
 </div>
 
 <script type="module">
@@ -79,7 +82,7 @@ try{Object.defineProperty(window,'createImageBitmap',{value:undefined,configurab
 
 /* ================= KONFIGURASI ================= */
 const Q = new URLSearchParams(location.search);
-const VER = Q.get('v') || '15';
+const VER = Q.get('v') || '16';
 // Isi dengan data URL audio inline (misal "data:audio/mpeg;base64,...") agar tidak bergantung ke repo
 const EMBED_AUDIO_DATA_URL = '';
 const MODEL_URL = './tiang.glb?v=' + VER;
@@ -124,6 +127,7 @@ controls.minDistance = 0.25; controls.maxDistance = 7; controls.maxPolarAngle = 
 controls.enabled = false;
 
 const U = {uTime:{value:0}, uBeat:{value:0}};
+const PICK = {glb:null, img:null, audio:null};
 
 /* ================= AUDIO (INLINE BASE64 -> PICKER -> REPO) ================= */
 const bgm = $('bgm');
@@ -132,7 +136,7 @@ let audioReady = false, audioMuted = false, audioBuf = null;
 let liveAudioCtx = null, liveAudioDest = null, liveAudioSrc = null;
 
 async function decodeAudioUrl(url){
-  const res = await fetch(url, {cache: url.startsWith('data:') ? 'default' : 'no-store'});
+  const res = await fetch(url, {cache: (url.startsWith('data:') || url.startsWith('blob:')) ? 'default' : 'no-store'});
   if(!res.ok) return false;
   const arr = await res.arrayBuffer();
   const ac = new (window.AudioContext||window.webkitAudioContext)();
@@ -193,7 +197,7 @@ function updateAudioUI(){
     : '<path d="M2 6h3l4-3v10L5 10H2z"/>';
 }
 $('bAudio').onclick = ()=>{
-  if(!bgm.src){toast('Isi EMBED_AUDIO_DATA_URL, pilih lagu manual, atau letakkan lagu.mp3.',3800);return;}
+  if(!bgm.src){toast('Tekan "Pilih Lagu" atau isi EMBED_AUDIO_DATA_URL.',3800);return;}
   audioMuted = !audioMuted;
   bgm.muted = audioMuted;
   if(!audioMuted && playing){
@@ -201,6 +205,24 @@ $('bAudio').onclick = ()=>{
     bgm.play().catch(()=>{});
   }
   updateAudioUI();
+};
+$('bPickAudio').onclick = () => $('pickAudioBar').click();
+$('pickAudioBar').onchange = async (ev) => {
+  const f = ev.target.files && ev.target.files[0];
+  if(!f) return;
+  try{
+    if(PICK.audio && PICK.audio.startsWith('blob:')) URL.revokeObjectURL(PICK.audio);
+    const url = URL.createObjectURL(f);
+    PICK.audio = url;
+    await decodeAudioUrl(url);
+    audioMuted = false;
+    updateAudioUI();
+    ensureLiveAudioGraph();
+    syncAudio(camT, true);
+    toast('Lagu dimuat: ' + f.name, 2500);
+  }catch(_){
+    toast('Gagal membaca file lagu.', 3500);
+  }
 };
 
 /* ================= PANORAMA & STUDIO ENV ================= */
@@ -461,6 +483,7 @@ function makeReflMat(map){
 }
 
 /* ================= PARTIKEL EMBUN ================= */
+const motesMats=[];
 function makeMotes(N,R,y0,H,speed,size,col){
   const pos=new Float32Array(N*3),seed=new Float32Array(N*4);
   for(let i=0;i<N;i++){
@@ -688,7 +711,6 @@ function resize(){
   }
   for(const m of motesMats) m.uniforms.uPx.value=h*pr/(2*tanH);
 }
-const motesMats=[];
 
 /* ================= STATE ================= */
 let rimA=null,rimB=null;
@@ -775,7 +797,7 @@ function showResult(blob,type,name){
 async function startExport(){
   if(exporting||recording)return;
   if(!bgm.src && !audioMuted){
-    toast('Lagu tidak ditemukan; isi EMBED_AUDIO_DATA_URL atau pilih manual.',4200);
+    toast('Lagu belum dipilih; tekan "Pilih Lagu" atau isi EMBED_AUDIO_DATA_URL.',4200);
   }
   if(!window.VideoEncoder||!window.VideoFrame){startRecordWithAudio();return;}
   let M;try{M=await import('https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.mjs');}catch(e){startRecordWithAudio();return;}
@@ -1067,7 +1089,6 @@ function step(dt,now){
 }
 
 addEventListener('resize',resize);addEventListener('orientationchange',()=>setTimeout(resize,250));
-const PICK={glb:null,img:null,audio:null};
 const readAs=(f,m)=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(r.error);r[m](f);});
 function onInitError(e){
   $('loader').querySelector('.t').textContent='Gagal memuat';
@@ -1081,7 +1102,7 @@ function onInitError(e){
   $('faud').onchange=async ev=>{const f=ev.target.files[0];if(!f)return;
     try{PICK.audio=await readAs(f,'readAsDataURL');$('l2').firstChild.textContent='✓ '+f.name;}catch(err){toast('Gagal membaca audio.',3000);}};
   $('fgo').onclick=()=>{
-    $('lerr').style.display='none';$('lbar').style.width='0';$('loader').querySelector('.t').textContent='Memuat tiang…';
+    $('lerr').style.display='none';$('lbar').width='0';$('loader').querySelector('.t').textContent='Memuat tiang…';
     init().catch(onInitError);
   };
 }
