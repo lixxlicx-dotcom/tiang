@@ -3,9 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<meta name="theme-color" content="#7fc0ec">
+<meta name="theme-color" content="#000000">
 <title>Tiang Showcase — edit by berlin</title>
-<meta name="claude:search" content="Interactive 3D showcase of a street pole covered in signs standing in a calm lake under a blue sky. A cinematic camera auto-tours each sign with whip-pan motion blur; play, pause, reset and record a 60 FPS video. Bright daylight, glossy metal and water reflections.">
 <style>
   :root{--safe-b:env(safe-area-inset-bottom,0px);--safe-t:env(safe-area-inset-top,0px)}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -18,7 +17,7 @@
   #loader .t{font-size:13px;letter-spacing:.28em;text-transform:uppercase;opacity:.92}
   #loader .bar{width:180px;height:3px;border-radius:3px;background:rgba(255,255,255,.35);overflow:hidden}
   #loader .bar i{display:block;height:100%;width:0;background:#fff;transition:width .2s}
-  #loader .e{max-width:300px;text-align:center;font-size:13px;line-height:1.5;color:#7a1b1b;background:rgba(255,255,255,.85);
+  #loader .e{max-width:300px;text-align:center;font-size:13px;line-height:1.5;color:#7a1b1b;background:rgba(255,255,255,.88);
     padding:10px 14px;border-radius:12px;display:none}
   #ui{position:fixed;left:50%;bottom:calc(16px + var(--safe-b));transform:translateX(-50%);display:flex;gap:8px;z-index:10;
     padding:6px;border-radius:999px;background:rgba(18,40,58,.38);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
@@ -32,7 +31,7 @@
   #recbadge{position:fixed;top:calc(14px + var(--safe-t));left:50%;transform:translateX(-50%);z-index:10;display:none;
     font:600 13px/1 inherit;padding:8px 14px;border-radius:999px;background:rgba(200,30,30,.88);letter-spacing:.06em}
   #toast{position:fixed;top:calc(14px + var(--safe-t));left:50%;transform:translateX(-50%);z-index:12;max-width:86vw;
-    font-size:12px;line-height:1.4;padding:8px 12px;border-radius:10px;background:rgba(18,40,58,.75);display:none;text-align:center}
+    font-size:12px;line-height:1.4;padding:8px 12px;border-radius:10px;background:rgba(18,40,58,.82);display:none;text-align:center}
   #modal{position:fixed;inset:0;z-index:30;background:rgba(8,20,30,.86);display:none;flex-direction:column;align-items:center;
     justify-content:center;gap:14px;padding:16px}
   #modal video{max-width:92vw;max-height:68vh;border-radius:12px;background:#000}
@@ -49,7 +48,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<audio id="bgm" preload="auto" loop playsinline></audio>
+<audio id="bgm" preload="auto" loop playsinline crossorigin="anonymous"></audio>
 
 <div id="loader"><div class="t">Memuat tiang…</div><div class="bar"><i id="lbar"></i></div><div class="e" id="lerr"></div></div>
 <div id="recbadge">● REC 0:00</div>
@@ -126,6 +125,7 @@ const U = {uTime:{value:0}, uBeat:{value:0}};
 
 /* ================= AUDIO / FITUR LAGU ================= */
 const bgm = $('bgm');
+bgm.crossOrigin = 'anonymous';
 let audioReady = false, audioMuted = false, audioBuf = null;
 async function setupAudio(){
   if(PICK.audio){
@@ -148,13 +148,14 @@ async function setupAudio(){
       ac.close().catch(()=>{});
       audioReady=true;
     }
-  }catch(_){}
+  }catch(_){audioReady=false;}
 }
 function syncAudio(t, forcePlay=false){
   if(!bgm.src) return;
   bgm.muted = audioMuted || exporting;
-  if(Math.abs(bgm.currentTime - (t % (bgm.duration||DURATION))) > 0.22){
-    try{bgm.currentTime = t % (bgm.duration||DURATION);}catch(_){}
+  const dur = bgm.duration || DURATION;
+  if(Math.abs(bgm.currentTime - (t % dur)) > 0.22){
+    try{bgm.currentTime = t % dur;}catch(_){}
   }
   if(playing && !exporting && (forcePlay || bgm.paused)){
     bgm.play().catch(()=>{});
@@ -169,14 +170,14 @@ function updateAudioUI(){
     : '<path d="M2 6h3l4-3v10L5 10H2z"/>';
 }
 $('bAudio').onclick = ()=>{
-  if(!bgm.src){toast('Letakkan lagu.mp3 di folder yang sama atau pilih saat gagal memuat.',3500);return;}
+  if(!bgm.src){toast('Letakkan lagu.mp3 (CBR 48kHz) di folder yang sama atau pilih manual.',3500);return;}
   audioMuted = !audioMuted;
   bgm.muted = audioMuted;
   if(!audioMuted && playing) bgm.play().catch(()=>{});
   updateAudioUI();
 };
 
-/* ================= PANORAMA DARI bg.jpg ================= */
+/* ================= PANORAMA & STUDIO ENV ================= */
 function makePano(img, withSun, tint){
   const W=2048,H=1024, cv=document.createElement('canvas'); cv.width=W; cv.height=H;
   const g=cv.getContext('2d');
@@ -224,11 +225,17 @@ function makeStudioEnv(){
 function loadOne(url){return new Promise(res=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>res(null);i.src=url})}
 async function loadImage(urls){for(const u of urls){const i=await loadOne(u);if(i)return i;}return null;}
 
-/* ================= UTIL TEKSTUR & WATERMARK (FONT BIASA) ================= */
+/* ================= UTIL TEKSTUR & WATERMARK ================= */
 function radialTex(){
   const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');
   const gr=g.createRadialGradient(64,64,0,64,64,64);
   gr.addColorStop(0,'rgba(255,255,255,1)');gr.addColorStop(.25,'rgba(255,255,255,.55)');gr.addColorStop(1,'rgba(255,255,255,0)');
+  g.fillStyle=gr;g.fillRect(0,0,128,128);return new THREE.CanvasTexture(c);
+}
+function haloTex(){
+  const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');
+  const gr=g.createRadialGradient(64,64,0,64,64,64);
+  gr.addColorStop(0,'rgba(255,255,255,.95)');gr.addColorStop(.18,'rgba(255,255,255,.42)');gr.addColorStop(.55,'rgba(255,255,255,.08)');gr.addColorStop(1,'rgba(255,255,255,0)');
   g.fillStyle=gr;g.fillRect(0,0,128,128);return new THREE.CanvasTexture(c);
 }
 function watermarkTex(){
@@ -300,11 +307,11 @@ function splitLenses(geo){
     g.setIndex(new THREE.BufferAttribute(new idx.constructor(arr),1));
     const c=new THREE.Vector3(),n=new THREE.Vector3();
     for(const vi of arr){c.x+=pos[3*vi];c.y+=pos[3*vi+1];c.z+=pos[3*vi+2];n.x+=nor[3*vi];n.y+=nor[3*vi+1];n.z+=nor[3*vi+2];}
-    c.multiplyScalar(1/arr.length);n.normalize();return {geo:g,c,n,mat:null};
+    c.multiplyScalar(1/arr.length);n.normalize();return {geo:g,c,n,mat:null,halo:null};
   });
 }
 
-/* ================= AIR RL (NETRAL + DEPTH HAZE BERLAPIS) ================= */
+/* ================= AIR NETRAL + WET-EDGE + DEPTH HAZE ================= */
 function makeWater(){
   const mat=new THREE.ShaderMaterial({
     transparent:false,depthWrite:true,
@@ -371,26 +378,28 @@ function makeWater(){
         float across=abs(dot(p,vec2(-toCam.y,toCam.x)));
         float flow=sin(along*14.0 - uTime*3.2 + N.x*45.0)*.5+.5;
         float streakMask=smoothstep(-.35,3.2,along)*exp(-across*1.85)*exp(-r*.18);
-        vec3 neutralStreak=vec3(.18,.32,.48)*streakMask*(.45+.55*flow)*.72;
+        vec3 neutralStreak=vec3(.19,.34,.50)*streakMask*(.45+.55*flow)*.78;
 
+        // Wet-edge contact ring tipis tepat di pangkal tiang
+        float wetRing=exp(-pow((r-.11)/.045,2.))*.16;
         float ringGlow=smoothstep(.003,.014,abs(rings(p)))*.22;
 
         vec3 col=mix(puddleDark,puddleMid,F*.65);
         col+=envRefl*mix(.18,.95,F)*.85;
         col+=neutralStreak;
-        col+=vec3(.35,.55,.78)*ringGlow;
+        col+=vec3(.35,.55,.78)*(ringGlow+wetRing);
 
         vec3 Hh=normalize(V+uL);
-        float glint=pow(max(dot(N,Hh),0.),650.)*smoothstep(.45,.85,vnoise(p*16.+uTime*1.1))*1.45;
+        float glint=pow(max(dot(N,Hh),0.),650.)*smoothstep(.45,.85,vnoise(p*16.+uTime*1.1))*1.55;
         col+=vec3(.92,.97,1.0)*glint;
 
-        float ao=exp(-r*3.0);
-        col=mix(col,vec3(.002,.004,.008),ao*.62);
+        float ao=exp(-r*3.1);
+        col=mix(col,vec3(.002,.004,.008),ao*.68);
 
-        // Depth haze berlapis ke horizon
+        // Layered depth haze ke horizon
         float camDist=length(vW.xz-cameraPosition.xz);
-        float haze1=smoothstep(1.8,11.0,camDist)*.28;
-        float haze2=pow(smoothstep(4.5,18.0,camDist),1.35);
+        float haze1=smoothstep(1.6,10.5,camDist)*.32;
+        float haze2=pow(smoothstep(4.2,17.0,camDist),1.35);
         col=mix(col,vec3(.012,.022,.036),haze1);
         col=mix(col,vec3(0.,0.,0.),haze2);
 
@@ -401,7 +410,7 @@ function makeWater(){
   m.rotation.x=-Math.PI/2;m.position.y=WATER_Y;m.renderOrder=2;return m;
 }
 
-/* ================= PANTULAN SILUET TIANG DI AIR (NETRAL) ================= */
+/* ================= PANTULAN SILUET TIANG DI AIR ================= */
 function makeReflMat(map){
   return new THREE.ShaderMaterial({
     transparent:true,depthWrite:false,side:THREE.DoubleSide,
@@ -418,12 +427,12 @@ function makeReflMat(map){
         vec2 uv=vec2(vUv.x + sin(vD*48.-uTime*3.0)*.012, vUv.y);
         vec3 c=texture2D(uMap,uv).rgb*uTint;
         float rip=.65+.35*sin(vD*68.+uTime*3.4);
-        float fade=exp(-max(vD-uOff,0.)*0.85);
+        float fade=exp(-max(vD-uOff,0.)*0.78);
         gl_FragColor=vec4(c,fade*uOp*vF*rip);}`
   });
 }
 
-/* ================= PARTIKEL EMBUN / CAHAYA ================= */
+/* ================= PARTIKEL EMBUN ================= */
 function makeMotes(N,R,y0,H,speed,size,col){
   const pos=new Float32Array(N*3),seed=new Float32Array(N*4);
   for(let i=0;i<N;i++){
@@ -448,12 +457,23 @@ function makeMotes(N,R,y0,H,speed,size,col){
   const p=new THREE.Points(g,mat);p.frustumCulled=false;p.renderOrder=6;return p;
 }
 
-/* ================= LAMPU LALU LINTAS + SPILL CAHAYA LOKAL ================= */
+/* ================= LAMPU LALU LINTAS + HALATION LOKAL ================= */
 const LAMP_COL=[[1.0,.015,.01],[1.0,.5,.0],[.03,1.0,.22]];
 const lamps=[];
 let lampSpill=null;
-function makeLamps(lensList){
-  lensList.forEach((L,i)=>{if(!L)return;lamps[i]={mat:L.mat,rmat:L.rmat};});
+function makeLamps(lensList, root){
+  const hTex=haloTex();
+  lensList.forEach((L,i)=>{
+    if(!L)return;
+    const hMat=new THREE.SpriteMaterial({map:hTex,color:new THREE.Color(LAMP_COL[i][0],LAMP_COL[i][1],LAMP_COL[i][2]),transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending});
+    const halo=new THREE.Sprite(hMat);
+    halo.position.copy(L.c).addScaledVector(L.n,0.015);
+    halo.scale.set(0.18,0.18,1);
+    halo.renderOrder=5;
+    root.add(halo);
+    L.halo=halo;
+    lamps[i]={mat:L.mat,rmat:L.rmat,halo};
+  });
   lampSpill=new THREE.PointLight(0x22ff55,0,1.45,2.2);
   lampSpill.position.set(0.08,1.04,0.08);
   scene.add(lampSpill);
@@ -465,61 +485,58 @@ function updateLamps(t){
   let sr=0,sg=0,sb=0,si=0;
   w.forEach((x,i)=>{const l=lamps[i];if(!l)return;
     l.mat.emissive.setRGB(LAMP_COL[i][0],LAMP_COL[i][1],LAMP_COL[i][2]);
-    l.mat.emissiveIntensity=x*[1.0,1.3,.9][i];
+    l.mat.emissiveIntensity=x*[1.15,1.45,1.05][i];
+    if(l.halo){l.halo.material.opacity=x*0.58;const sc=0.14+x*0.10;l.halo.scale.set(sc,sc,1);}
     if(l.rmat)l.rmat.uniforms.uTint.value.setRGB(.62,.82,1.05);
     sr+=LAMP_COL[i][0]*x; sg+=LAMP_COL[i][1]*x; sb+=LAMP_COL[i][2]*x; si+=x;
   });
   if(lampSpill){
     if(si>0.01){
       lampSpill.color.setRGB(clamp(sr/si,0,1),clamp(sg/si,0,1),clamp(sb/si,0,1));
-      lampSpill.intensity=clamp(si*0.65,0,0.85);
+      lampSpill.intensity=clamp(si*0.72,0,0.92);
     } else {
       lampSpill.intensity=0;
     }
   }
 }
 
-/* ================= SEKUEN KAMERA (SYNC NADA LAGU video_1.mp4) ================= */
+/* ================= SEKUEN KAMERA (SNAPPY WHIP-PAN + OVERSHOOT) ================= */
 function roadShot(zc,L,hc,xs=.5){
   const psi=Math.atan2(L,zc)-Math.atan((xs-.5)*.4076);
   return {tg:[-L+zc*Math.sin(psi),hc,zc-zc*Math.cos(psi)],h:0,w:0,az:-psi*180/Math.PI,el:0,dist:zc,abs:true};
 }
 const SHOT={
-  op:    roadShot(16,0,.59),
-  fin:   {tg:[0,.86,0], h:0, w:0, az:0,  el:0, dist:3.6, abs:true},
   est:   STUDIO?{tg:[0,.74,0],h:0,w:0,az:-50,el:-6,dist:1.58,abs:true}:roadShot(4.87,0,.675),
   dana:  {tg:[-.120,.45,.059],    h:.29, w:.29,az:STUDIO?-16:5,  el:STUDIO?-11:2},
   stop:  {tg:[.110,.598,.058],    h:.28, w:.28,az:STUDIO?28:-14,el:STUDIO?5:2},
   bird:  {tg:[-.122,.662,.110],   h:.32, w:.32,az:STUDIO?24:15, el:STUDIO?-9:6},
-  arrow: {tg:[.188,.662,.0],      h:.25, w:.40,az:10, el:3},
   fst:   {tg:[-.238,.798,.100],   h:.27, w:.29,az:STUDIO?-30:14, el:STUDIO?15:3},
-  round: {tg:[.180,.832,.033],    h:.29, w:.29,az:12, el:2},
   mirror:{tg:[-.103,.955,.085],   h:.26, w:.26,az:-34,el:3},
   light: {tg:[.082,1.048,.015],   h:.38, w:.32,az:34, el:2}
 };
 const KEYS=[
-  {s:'est',   a:0.0,   b:1.9,  dz:{az:STUDIO?34:0,push:.07,roll:-0.4}},
-  {s:'dana',  a:2.35,  b:4.4,  dz:{az:STUDIO?28:-20,push:.24,roll:0.4}},
-  {s:'stop',  a:4.85,  b:6.75, dz:{az:STUDIO?-34:24,push:.16,roll:-1.2}},
-  {s:'fst',   a:7.15,  b:7.95, dz:{az:STUDIO?18:-10,push:.10,roll:0.9}},
-  {s:'bird',  a:8.25,  b:9.05, dz:{az:STUDIO?-14:8,push:.09,roll:-0.5}},
-  {s:'mirror',a:9.35,  b:10.85,dz:{az:36,push:.08,el:2.2,roll:0.6}},
-  {s:'light', a:11.2,  b:13.6, dz:{az:-18,push:.15,el:3.2,roll:-0.4}},
-  {s:'est',   a:14.25, b:15.0, dz:{az:12,push:.04}}
+  {s:'est',   a:0.0,   b:1.9,  dz:{az:STUDIO?36:0,push:.09,roll:-0.5}},
+  {s:'dana',  a:2.35,  b:4.4,  dz:{az:STUDIO?30:-20,push:.26,roll:0.6}},
+  {s:'stop',  a:4.85,  b:6.75, dz:{az:STUDIO?-36:24,push:.18,roll:-1.5}},
+  {s:'fst',   a:7.15,  b:7.95, dz:{az:STUDIO?22:-10,push:.13,roll:1.1}},
+  {s:'bird',  a:8.25,  b:9.05, dz:{az:STUDIO?-18:8,push:.12,roll:-0.7}},
+  {s:'mirror',a:9.35,  b:10.85,dz:{az:40,push:.11,el:2.6,roll:0.8}},
+  {s:'light', a:11.2,  b:13.6, dz:{az:-22,push:.17,el:3.6,roll:-0.5}},
+  {s:'est',   a:14.25, b:15.0, dz:{az:14,push:.06}}
 ];
 const cubeAt=KEYS.find(k=>k.s==='mirror').a-.5;
 const tanH=Math.tan(THREE.MathUtils.degToRad(VFOV/2));
-const easeAsym=(p)=>{p=clamp(p,0,1);return p<.35?Math.pow(p/.35,2.2)*.35:1-Math.pow((1-p)/.65,2.4)*.65;};
+const easeAsym=(p)=>{p=clamp(p,0,1);return p<.32?Math.pow(p/.32,2.5)*.32:1-Math.pow((1-p)/.68,2.8)*.68;};
 const easeBack=(p,k)=>{const c1=1.70158*k,c2=c1*1.525;p=clamp(p,0,1);
   return p<.5?(Math.pow(2*p,2)*((c2+1)*2*p-c2))/2:(Math.pow(2*p-2,2)*((c2+1)*(p*2-2)+c2)+2)/2;};
 function fitDist(s,asp){if(s.dist)return s.dist;return Math.max(s.h/(2*tanH), s.w/(2*tanH*asp))}
 function holdPose(i,u){
   const k=KEYS[i],s=SHOT[k.s],z=k.dz||{},asp=camera.aspect;
-  const par=Math.sin(u*Math.PI)*1.35;
+  const par=Math.sin(u*Math.PI)*1.85;
   return {tg:new THREE.Vector3(s.tg[0],s.tg[1]+(s.abs?0:floatY),s.tg[2]),
     az:s.az+(z.az||0)*u+par,el:s.el+(z.el||0)*u,
     dist:fitDist(s,asp)*(1-(z.push||0)*u),
-    roll:THREE.MathUtils.degToRad((z.roll||0)*(u-.5)-par*0.28),fovBump:0,arc:0,arcUp:0};
+    roll:THREE.MathUtils.degToRad((z.roll||0)*(u-.5)-par*0.32),fovBump:-1.6*Math.sin(u*Math.PI),arc:0,arcUp:0};
 }
 function seqPose(t){
   t=clamp(t,0,DURATION);
@@ -528,14 +545,14 @@ function seqPose(t){
     if(t<=k.b||i===KEYS.length-1){ if(t>=k.a||i===0){const u=k.b>k.a?clamp((t-k.a)/(k.b-k.a),0,1):0;return holdPose(i,u);} }
     const n=KEYS[i+1];
     if(t>k.b&&t<n.a){
-      const dur=n.a-k.b,pr=(t-k.b)/dur,lg=dur>=1,whip=lg?0:(dur<.8?1:.35);
-      const e=lg?easeAsym(pr):easeBack(pr,dur<.8?.48:.4);
+      const dur=n.a-k.b,pr=(t-k.b)/dur,lg=dur>=1,whip=lg?0:(dur<.8?1:.5);
+      const e=lg?easeAsym(pr):easeBack(pr,dur<.8?.72:.58);
       const A=holdPose(i,1),B=holdPose(i+1,0);
       const dir=Math.sign(B.tg.x-A.tg.x)||(i%2?1:-1),bell=Math.sin(Math.PI*pr);
       return {tg:A.tg.lerp(B.tg,e),az:A.az+(B.az-A.az)*e,el:A.el+(B.el-A.el)*e,
         dist:Math.exp(Math.log(A.dist)+(Math.log(B.dist)-Math.log(A.dist))*e),
-        roll:A.roll+(B.roll-A.roll)*e-dir*THREE.MathUtils.degToRad(2.4)*bell*whip,fovBump:2.6*bell*whip,
-        arc:dir*.15*bell*(whip+.3),arcUp:.045*bell*(whip+.3)};
+        roll:A.roll+(B.roll-A.roll)*e-dir*THREE.MathUtils.degToRad(4.8)*bell*whip,fovBump:5.5*bell*whip,
+        arc:dir*.26*bell*(whip+.35),arcUp:.075*bell*(whip+.35)};
     }
   }
   return holdPose(0,0);
@@ -546,8 +563,8 @@ function applyPose(P,t,breath){
   pos.x+=Math.cos(az)*P.arc*P.dist;pos.z-=Math.sin(az)*P.arc*P.dist;pos.y+=P.arcUp*P.dist;
   const tg=P.tg.clone();let roll=P.roll||0;
   if(breath){
-    const s=.010*P.dist,b=k=>Math.sin(t*1.9+k)*.5+Math.sin(t*.83+k*2.3)*.35+Math.sin(t*3.1+k*.7)*.15;
-    pos.x+=b(0)*s;pos.y+=b(2)*s;pos.z+=b(4)*s;tg.x+=b(1)*s*.7;tg.y+=b(3)*s*.7;roll+=b(5)*THREE.MathUtils.degToRad(.55);
+    const s=.011*P.dist,b=k=>Math.sin(t*1.9+k)*.5+Math.sin(t*.83+k*2.3)*.35+Math.sin(t*3.1+k*.7)*.15;
+    pos.x+=b(0)*s;pos.y+=b(2)*s;pos.z+=b(4)*s;tg.x+=b(1)*s*.7;tg.y+=b(3)*s*.7;roll+=b(5)*THREE.MathUtils.degToRad(.65);
   }
   return {pos,tg,roll,fov:VFOV+(P.fovBump||0)};
 }
@@ -580,48 +597,23 @@ const FinalShader={
   vertexShader:BlurShader.vertexShader,
   fragmentShader:`uniform sampler2D tDiffuse,tBg,tMark,tTitle;uniform mat3 uBgM;uniform float uBgOn,uTime,uBeat,uFade,uTitleA,uCA,uHaze;uniform vec2 uPos,uSize,uTitleSize;varying vec2 vUv;
     float h21(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-    vec3 bgSway(vec2 uv){
-      vec3 b0=texture2D(tBg,uv).rgb;float T=uTime;
-      float gr=smoothstep(0.,.07,b0.g-b0.b)*smoothstep(.02,.10,b0.g-b0.r);
-      float amp=.0018+.0040*(1.-smoothstep(0.,.5,uv.y));
-      vec2 d=vec2(sin(T*1.6+uv.x*24.+uv.y*11.)+.5*sin(T*2.9+uv.x*61.+uv.y*29.),.25*sin(T*2.2+uv.x*37.))*amp*gr;
-      float wm=(1.-smoothstep(.50,.56,uv.y))*smoothstep(.42,.50,uv.y)*(1.-gr);
-      d.x+=sin(T*2.6+uv.y*420.)*.0007*wm;
-      return texture2D(tBg,uv+d).rgb;
-    }
     void main(){
       vec2 q0=vUv-.5;float eg=smoothstep(.3,.5,max(abs(q0.x),abs(q0.y)));
       vec2 uvh=vUv+vec2(sin(vUv.y*55.+uTime*3.1),cos(vUv.x*47.+uTime*2.6))*.0012*eg*uHaze;
       vec4 c=texture2D(tDiffuse,uvh);
-      {vec2 cd=q0*(uCA*1.4 + uBeat*.0006);c.r=texture2D(tDiffuse,uvh+cd).r;c.b=texture2D(tDiffuse,uvh-cd).b;}
-      float al=clamp(c.a,0.,1.);
-      if(uBgOn>.5){vec3 uvw=uBgM*vec3(vUv,1.);vec3 bg=bgSway(uvw.xy);
-        float l0=dot(c.rgb,vec3(.299,.587,.114));c.rgb=mix(vec3(l0),c.rgb,1.12);
-        c.rgb=c.rgb+bg*(1.-al);}
-      // Depth haze gradasi halus di bagian atas/belakang
-      float topGrad=smoothstep(.36,.85,vUv.y);
-      c.rgb=mix(c.rgb,vec3(.006,.011,.018),topGrad*.18);
-      vec2 o=vUv-vec2(1.05,1.08);float ang=atan(o.y,o.x),rr=length(o);
-      float rays=(.5+.5*sin(ang*26.+uTime*.25))*(.5+.5*sin(ang*11.-uTime*.18+1.7));
-      c.rgb+=vec3(1.,.93,.75)*pow(rays,2.)*exp(-rr*1.5)*.10*uBgOn;
-      float d=distance(vUv,vec2(.5));c.rgb*=1.-mix(.24,.12,uBgOn)*smoothstep(.3,.85,d);
+      {vec2 cd=q0*(uCA*1.45 + uBeat*.0009);c.r=texture2D(tDiffuse,uvh+cd).r;c.b=texture2D(tDiffuse,uvh-cd).b;}
+      float topGrad=smoothstep(.34,.86,vUv.y);
+      c.rgb=mix(c.rgb,vec3(.006,.011,.018),topGrad*.20);
+      c.rgb*=1.0 + uBeat*0.045;
+      float d=distance(vUv,vec2(.5));c.rgb*=1.-.26*smoothstep(.3,.85,d);
       float lu=dot(c.rgb,vec3(.299,.587,.114));c.rgb=mix(vec3(lu),c.rgb,1.06);
-      c.rgb=clamp((c.rgb-.5)*1.03+.5,0.,1.);
-      c.rgb+=(h21(vUv*vec2(1080.,1620.)+fract(uTime)*91.)-.5)*.018;
+      c.rgb=clamp((c.rgb-.5)*1.04+.5,0.,1.);
+      c.rgb+=(h21(vUv*vec2(1080.,1620.)+fract(uTime)*91.)-.5)*.019;
       vec2 q=(vUv-uPos)/uSize+.5;
       if(q.x>0.&&q.x<1.&&q.y>0.&&q.y<1.){vec4 m=texture2D(tMark,q);c.rgb=mix(c.rgb,m.rgb,m.a);}
       c.rgb*=1.-uFade;
-      vec2 tq=(vUv-.5)/uTitleSize+.5;
-      if(tq.x>0.&&tq.x<1.&&tq.y>0.&&tq.y<1.){vec4 m=texture2D(tTitle,tq);c.rgb=mix(c.rgb,m.rgb,m.a*uTitleA);}
       gl_FragColor=vec4(clamp(c.rgb,0.,1.),1.);}`
 };
-function titleTex(){
-  const cv=document.createElement('canvas');cv.width=1024;cv.height=384;const g=cv.getContext('2d');
-  g.textBaseline='middle';g.textAlign='center';g.fillStyle='#fff';
-  g.font='600 64px -apple-system,BlinkMacSystemFont,"Helvetica Neue",Helvetica,Arial,sans-serif';
-  g.fillText('edit by berlin',512,192);
-  const t=new THREE.CanvasTexture(cv);t.colorSpace=THREE.NoColorSpace;t.minFilter=THREE.LinearFilter;t.generateMipmaps=false;return t;
-}
 let vw=innerWidth,vh=innerHeight,recSquare=false;
 function layoutMark(){
   const w=vw,h=vh,wf=clamp(.52*(w>h?.65:1),.34,.58),aspect=880/160;
@@ -643,8 +635,6 @@ function resize(){
 const motesMats=[];
 
 /* ================= STATE ================= */
-let bgPhoto=null,bgAsp=.667;
-const _d=new THREE.Vector3();
 let rimA=null,rimB=null;
 let floater=null,reflG=null,reflM=null,floatY=FLOAT_H;
 let mirrorPivot=null,mirrorU1=null,mirrorU2=null,mirrorN=null,mirrorGm=null,mirrorRingM=null,mirrorCC=null,glintLight=null,envPano=null,cubeDone=false;
@@ -679,7 +669,7 @@ $('bReset').onclick=()=>{
   toast('View di-reset',1200);
 };
 
-/* ================= REKAM & EXPORT VIDEO 60 FPS (DIPERTAHANKAN + AUDIO) ================= */
+/* ================= EXPORT 60 FPS + AUDIO VALIDASI ================= */
 function pickMime(){
   const c=['video/mp4;codecs=avc1.640034','video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
   return c.find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(m))||'';
@@ -702,11 +692,11 @@ function startRecord(){
 function stopRecord(){if(rec&&rec.state!=='inactive')rec.stop();recording=false;recSquare=false;resize();cut=true;
   $('lRec').textContent='Unduh Video';$('bRec').classList.remove('rec');$('bPlay').disabled=false;$('bReset').disabled=false;$('recbadge').style.display='none';}
 function finishRecord(type){
-  const blob=new Blob(chunks,{type}),url=URL.createObjectURL(blob),ext=/mp4/.test(type)?'mp4':'webm',name='tiang-showcase-edit-by-berlin.'+ext;
+  const blob=new Blob(chunks,{type}),ext=/mp4/.test(type)?'mp4':'webm',name='tiang-showcase-edit-by-berlin.'+ext;
   showResult(blob,type,name);
 }
 function showResult(blob,type,name){
-  const url=URL.createObjectURL(blob),v=$('vid');v.src=url;$('dl').href=url;$('dl').download=name;$('modal').style.display='flex';v.play().catch(()=>{});
+  const url=URL.createObjectURL(blob),v=$('vid');v.src=url;v.volume=1;$('dl').href=url;$('dl').download=name;$('modal').style.display='flex';v.play().catch(()=>{});
   const f=new File([blob],name,{type});$('shr').style.display=(navigator.canShare&&navigator.canShare({files:[f]}))?'':'none';
   $('shr').onclick=()=>navigator.share({files:[f],title:'Tiang showcase'}).catch(()=>{});
 }
@@ -721,22 +711,34 @@ async function startExport(){
     try{const r=await VideoEncoder.isConfigSupported(c);if(r.supported){cfg=[c,mc];break;}}catch(e){}
   }
   if(!cfg){startRecord();return;}
-  const hasAudio = !!(audioBuf && window.AudioEncoder && window.AudioData);
+
+  let aenc=null,audioOk=false;
+  const cfgA={codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,bitrate:128000};
+  if(audioBuf && window.AudioEncoder && window.AudioData){
+    try{
+      const sup=await AudioEncoder.isConfigSupported(cfgA);
+      if(sup.supported) audioOk=true;
+    }catch(_){audioOk=false;}
+  }
+  if(!audioOk){
+    toast('Browser ini tidak mendukung encode AAC ke MP4; cek lagu.mp3 (CBR 48kHz).',4500);
+  }
+
   const muxer=new M.Muxer({
     target:new M.ArrayBufferTarget(),
     video:{codec:cfg[1],width:W,height:H,frameRate:FPS},
-    audio:hasAudio?{codec:'aac',sampleRate:48000,numberOfChannels:2}:undefined,
+    audio:audioOk?{codec:'aac',sampleRate:48000,numberOfChannels:2}:undefined,
     fastStart:'in-memory'
   });
   let err=null;
   const enc=new VideoEncoder({output:(c,m)=>muxer.addVideoChunk(c,m),error:e=>{err=e;}});enc.configure(cfg[0]);
-  let aenc=null;
-  if(hasAudio){
+  if(audioOk){
     try{
       aenc=new AudioEncoder({output:(c,m)=>muxer.addAudioChunk(c,m),error:()=>{aenc=null;}});
-      aenc.configure({codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,bitrate:128000});
+      aenc.configure(cfgA);
     }catch(_){aenc=null;}
   }
+
   playing=true;setPlayUI();controls.enabled=false;camT=0;lampT=0;cut=true;blendT=1;cubeDone=false;U.uTime.value=0;
   recSquare=true;resize();recCv=document.createElement('canvas');recCv.width=W;recCv.height=H;recCtx=recCv.getContext('2d');
   exporting=true;$('bRec').disabled=true;$('bPlay').disabled=true;$('bReset').disabled=true;$('recbadge').style.display='block';
@@ -778,31 +780,22 @@ $('cls').onclick=()=>{$('modal').style.display='none';$('vid').pause();};
 async function init(){
   await setupAudio();
   const bgImg=await loadImage(PICK.img?[PICK.img]:BG_URLS.map(u=>u+'?v='+Date.now()));
-  if(bgImg&&!STUDIO){
-    bgPhoto=new THREE.Texture(bgImg);bgPhoto.colorSpace=THREE.NoColorSpace;bgPhoto.generateMipmaps=false;
-    bgPhoto.minFilter=bgPhoto.magFilter=THREE.LinearFilter;bgPhoto.wrapS=bgPhoto.wrapT=THREE.ClampToEdgeWrapping;
-    bgPhoto.matrixAutoUpdate=false;bgPhoto.anisotropy=4;bgPhoto.needsUpdate=true;bgAsp=(bgImg.naturalWidth||bgImg.width)/(bgImg.naturalHeight||bgImg.height);
-  }
-  const bgTex=STUDIO?new THREE.Color(0x000000):(bgPhoto?null:makePano(null,false));
   const envSrc=bgImg?makePano(bgImg,false,true):makeStudioEnv();
-  scene.background=bgTex;scene.backgroundIntensity=1.0;if(!bgTex)renderer.setClearColor(0x000000,0);
+  scene.background=new THREE.Color(0x000000);
   const pm=new THREE.PMREMGenerator(renderer);
   const envTex=pm.fromEquirectangular(envSrc).texture;pm.dispose();
   scene.environment=envTex;
 
-  const sun=new THREE.DirectionalLight(0xffdcaa,3.2);
-  sun.position.copy(SUN_DIR).multiplyScalar(6);sun.target.position.set(0,.55,0);scene.add(sun,sun.target);
+  const sun=new THREE.DirectionalLight(0xfff0e0,3.4);
+  sun.position.set(-2.6,3.4,4.2);sun.target.position.set(0,.55,0);scene.add(sun,sun.target);
   sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);
   Object.assign(sun.shadow.camera,{left:-2.2,right:2.2,top:2.2,bottom:-2.2,near:1,far:12});sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.bias=-.0004;sun.shadow.normalBias=.004;
-  const hemi=new THREE.HemisphereLight(0xffd9b0,0x8a7a58,.65);scene.add(hemi);
-  if(STUDIO){
-    sun.color.set(0xfff0e0);sun.intensity=3.4;sun.position.set(-2.6,3.4,4.2);sun.castShadow=true;hemi.intensity=.12;
-    const rim1=rimA=new THREE.DirectionalLight(0xa8d4ff,3);rim1.position.set(3.2,2.2,-3.6);rim1.target.position.set(0,.6,0);
-    const rim2=rimB=new THREE.DirectionalLight(0xffffff,2.4);rim2.position.set(-3.4,1.6,-3.0);rim2.target.position.set(0,.6,0);
-    const fill=new THREE.DirectionalLight(0xffe3c8,.7);fill.position.set(3,.5,4);
-    scene.add(rim1,rim1.target,rim2,rim2.target,fill);
-  }
+  const hemi=new THREE.HemisphereLight(0xffd9b0,0x8a7a58,.12);scene.add(hemi);
+  const rim1=rimA=new THREE.DirectionalLight(0xa8d4ff,3);rim1.position.set(3.2,2.2,-3.6);rim1.target.position.set(0,.6,0);
+  const rim2=rimB=new THREE.DirectionalLight(0xffffff,2.4);rim2.position.set(-3.4,1.6,-3.0);rim2.target.position.set(0,.6,0);
+  const fill=new THREE.DirectionalLight(0xffe3c8,.7);fill.position.set(3,.5,4);
+  scene.add(rim1,rim1.target,rim2,rim2.target,fill);
 
   const gltf=PICK.glb?await new Promise((res,rej)=>new GLTFLoader().parse(PICK.glb.slice(0),'',res,rej)):await new GLTFLoader().loadAsync(MODEL_URL,e=>{if(e.total)$('lbar').style.width=(e.loaded/e.total*100)+'%'});
   let src=null;gltf.scene.traverse(o=>{if(o.isMesh&&!src)src=o});
@@ -861,11 +854,11 @@ async function init(){
   const radial=radialTex();
   const flat=(w,l,mat,y,ro)=>{const gm=new THREE.PlaneGeometry(w,l);gm.rotateX(-Math.PI/2);const m=new THREE.Mesh(gm,mat);m.position.y=y;m.renderOrder=ro;scene.add(m);return m;};
   const shMat=(op)=>new THREE.MeshBasicMaterial({map:radial,color:0x000000,transparent:true,opacity:op,depthWrite:false,toneMapped:false});
-  flat(.34,.34,shMat(.65),WATER_Y+.003,4);
-  flat(.72,.72,shMat(.35),WATER_Y+.0025,4);
+  flat(.34,.34,shMat(.68),WATER_Y+.003,4);
+  flat(.72,.72,shMat(.36),WATER_Y+.0025,4);
   flat(1.3,1.3,shMat(.16),WATER_Y+.002,4);
 
-  makeLamps(lensList);updateLamps(0);
+  makeLamps(lensList, root);updateLamps(0);
 
   if(glassGeo){
     try{
@@ -884,9 +877,6 @@ async function init(){
   markTex=watermarkTex();
   finalPass=new ShaderPass(new THREE.ShaderMaterial(FinalShader));
   finalPass.uniforms.tMark.value=markTex;
-  finalPass.uniforms.tTitle.value=titleTex();
-  finalPass.uniforms.tBg.value=bgPhoto;
-  finalPass.uniforms.uBgOn.value=bgPhoto?1:0;
   composer.addPass(finalPass);
 
   resize();
@@ -909,18 +899,6 @@ function updateMirrorCube(){
   scene.background=prev;mirrorGm.visible=true;mirrorRingM.visible=true;
 }
 
-function updateBg(){
-  if(!bgPhoto)return;
-  const zoom=1,A=vw/vh;let rx,ry;
-  if(A<bgAsp){ry=1/zoom;rx=ry*A/bgAsp;}else{rx=1/zoom;ry=rx*bgAsp/A;}
-  camera.getWorldDirection(_d);
-  const pitch=Math.asin(clamp(_d.y,-1,1)),yaw=Math.atan2(_d.x,-_d.z);
-  const hN=-Math.tan(pitch)/Math.tan(THREE.MathUtils.degToRad(camera.fov/2));
-  let cy=(1-HORIZON)-((hN+1)/2-.5)*ry;cy=clamp(cy,ry/2,1-ry/2);
-  const hF=2*Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov/2))*A);let cx=.54+yaw*rx/hF;cx=clamp(cx,rx/2,1-rx/2);
-  finalPass.uniforms.uBgM.value.set(rx,0,cx-.5*rx, 0,ry,cy-.5*ry, 0,0,1);
-}
-
 let last=performance.now(),fpsAcc=0,fpsN=0;
 function loop(now){
   requestAnimationFrame(loop);
@@ -929,15 +907,25 @@ function loop(now){
 }
 function step(dt,now){
   U.uTime.value+=dt;
-  const beatEnv = Math.exp(-Math.pow(((camT%1.875)-0.12)/.14,2)) * ss(0.5,14.5,camT);
+  const transPulse =
+    Math.exp(-Math.pow((camT - 2.25) / 0.16, 2)) +
+    Math.exp(-Math.pow((camT - 4.75) / 0.16, 2)) +
+    Math.exp(-Math.pow((camT - 7.05) / 0.14, 2)) +
+    Math.exp(-Math.pow((camT - 9.25) / 0.16, 2)) +
+    Math.exp(-Math.pow((camT - 11.10) / 0.16, 2));
+  const beatEnv = clamp(
+    Math.exp(-Math.pow(((camT % 1.875) - 0.12) / 0.16, 2)) * 0.65 + transPulse * 0.95,
+    0, 1.3
+  ) * ss(0.3, 14.5, camT);
   U.uBeat.value = beatEnv;
+
   if(rimA){
-    const tt=U.uTime.value,sw=Math.exp(-Math.pow((camT-9.8)/.5,2)),sg=ss(9.0,10.4,camT);
-    rimA.position.set(Math.cos(tt*.35)*3.6,2.2+Math.sin(tt*.7)*.6,Math.sin(tt*.35)*3.6);rimA.intensity=3+2.4*sw+beatEnv*0.6;
-    rimB.position.set(Math.cos(tt*.35+3.14+sg*2.6)*3.6,1.6+Math.cos(tt*.6)*.5,Math.sin(tt*.35+3.14+sg*2.6)*3.6);rimB.intensity=2.4+3.6*sw+beatEnv*0.5;
+    const tt=camT,sw=Math.exp(-Math.pow((camT-9.8)/.5,2)),sg=ss(9.0,10.4,camT);
+    rimA.position.set(Math.cos(tt*.35)*3.6,2.2+Math.sin(tt*.7)*.6,Math.sin(tt*.35)*3.6);rimA.intensity=3+2.6*sw+beatEnv*0.85;
+    rimB.position.set(Math.cos(tt*.35+3.14+sg*2.6)*3.6,1.6+Math.cos(tt*.6)*.5,Math.sin(tt*.35+3.14+sg*2.6)*3.6);rimB.intensity=2.4+3.8*sw+beatEnv*0.75;
   }
   if(floater){
-    const tt=U.uTime.value;floatY=FLOAT_H;
+    const tt=camT;floatY=FLOAT_H;
     floater.rotation.z=0;floater.rotation.y=0;reflG.rotation.z=0;reflG.rotation.y=0;
     floater.position.y=floatY;reflG.position.y=2*WATER_Y-floatY;reflM.uniforms.uOff.value=floatY-WATER_Y;
     if(mirrorPivot){
@@ -946,7 +934,7 @@ function step(dt,now){
       mirrorPivot.getWorldPosition(_p);
       glintLight.position.set(_p.x+mirrorN.x*.42+mirrorU1.x*Math.sin(tt*1.15)*.30,_p.y+mirrorN.y*.42+Math.cos(tt*.8)*.14+mirrorU1.y*Math.sin(tt*1.15)*.30,
         _p.z+mirrorN.z*.42+mirrorU1.z*Math.sin(tt*1.15)*.30);
-      glintLight.intensity=0.85+.35*Math.sin(tt*2.2)+beatEnv*0.45;
+      glintLight.intensity=0.85+.35*Math.sin(tt*2.2)+beatEnv*0.65;
     }
   }
   if(!recording&&!exporting&&playing){
@@ -962,12 +950,13 @@ function step(dt,now){
       if(camT>=DURATION){camT=DURATION;stopRecord();}
     } else if(camT>=DURATION){camT-=DURATION;lampT=camT;}
     if(mirrorCC){if(camT<cubeAt-1)cubeDone=false;else if(!cubeDone&&camT>=cubeAt){cubeDone=true;updateLamps(lampT);updateMirrorCube();}}
-    const P=seqPose(camT);S=applyPose(P,U.uTime.value,true);
+    const P=seqPose(camT);S=applyPose(P,camT,true);
     if(blendT<1){
       blendT=Math.min(1,blendT+dt/.8);const e=easeAsym(blendT);
       S.pos.lerpVectors(blendFrom.pos,S.pos,e);S.tg.lerpVectors(blendFrom.tg,S.tg,e);S.fov=blendFrom.fov+(S.fov-blendFrom.fov)*e;
     }
-    S.fov+=1.4*Math.exp(-Math.pow((camT-4.6)/.22,2)) - beatEnv*0.85;
+    S.fov += 2.2 * Math.exp(-Math.pow((camT - 4.6) / 0.22, 2)) - beatEnv * 2.4;
+    S.roll += THREE.MathUtils.degToRad(transPulse * 2.2 * (Math.sin(camT * 7.0) >= 0 ? 1 : -1));
     setCam(S);curTg.copy(S.tg);
     if(!exporting) syncAudio(camT,false);
   } else {
@@ -985,21 +974,18 @@ function step(dt,now){
     zoom=(prevDist*Math.tan(THREE.MathUtils.degToRad(prevFov/2)))/(dist*tanF)-1;
   }
   cut=false;prevTg.copy(curTg);prevDist=dist;prevFov=camera.fov;
-  const sh=.85,len=Math.hypot(vx,vy),k=len>.11?.11/len:1;
+  const sh=1.25,len=Math.hypot(vx,vy),k=len>.22?.22/len:1;
   blurPass.uniforms.uVel.value.set(vx*k*sh,vy*k*sh);
-  blurPass.uniforms.uZoom.value=clamp(zoom,-.14,.14)*sh;
-  finalPass.uniforms.uCA.value=.0010*ss(.03,.10,len);finalPass.uniforms.uHaze.value=1-ss(.35,1.0,dist);
-  const t=U.uTime.value;
+  blurPass.uniforms.uZoom.value=clamp(zoom,-.22,.22)*sh;
+  finalPass.uniforms.uCA.value=.0018*ss(.02,.09,len) + beatEnv*.0008;
+  finalPass.uniforms.uHaze.value=1-ss(.35,1.0,dist);
+  const t=camT;
   blurPass.uniforms.uBreath.value.set(Math.sin(t*.9)*.0012+Math.sin(t*2.3)*.0006,Math.sin(t*.7+1)*.0012,
     Math.sin(t*.55)*.0009,1.008);
 
-  updateBg();
-  {
-    const fu=finalPass.uniforms;fu.uTime.value=U.uTime.value;fu.uBeat.value=U.uBeat.value;
-    fu.uFade.value=(playing||recording)?ss(13.6,14.95,camT):0;
-    fu.uTitleA.value=0;
-    fu.uTitleSize.value.set(.8,.8*(384/1024)*(vw/vh));
-  }
+  const fu=finalPass.uniforms;fu.uTime.value=camT;fu.uBeat.value=beatEnv;
+  fu.uFade.value=(playing||recording)?ss(13.6,14.95,camT):0;
+
   composer.render(dt);
   if((recording||exporting)&&recCtx){
     const W=canvas.width,H=canvas.height,asp=REC_W/REC_H,sw=Math.min(W,H*asp),sh=sw/asp;
@@ -1013,17 +999,14 @@ const readAs=(f,m)=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()
 function onInitError(e){
   $('loader').querySelector('.t').textContent='Gagal memuat';
   const b='display:block;margin:8px auto 0;padding:10px 16px;border-radius:999px;background:#2f9bff;color:#fff;font-weight:600;font-size:13px;cursor:pointer;max-width:240px';
-  fail('Tidak bisa memuat <b>tiang.glb</b> / <b>bg</b> dari folder ini.<br><small>'+(e&&e.message||e)+'</small>'+
+  fail('Tidak bisa memuat <b>tiang.glb</b> dari folder ini.<br><small>'+(e&&e.message||e)+'</small>'+
     '<label id="l1" style="'+b+'">1. Pilih tiang.glb<input id="fglb" type="file" style="display:none"></label>'+
-    '<label id="l2" style="'+b+'">2. Pilih foto background<input id="fimg" type="file" accept="image/*" style="display:none"></label>'+
-    '<label id="l3" style="'+b+'">3. Pilih lagu (mp3/m4a)<input id="faud" type="file" accept="audio/*" style="display:none"></label>'+
-    '<button id="fgo" style="'+b+';border:0;background:#1f8f4e;opacity:.45" disabled>4. Mulai</button>');
+    '<label id="l2" style="'+b+'">2. Pilih lagu (mp3/m4a)<input id="faud" type="file" accept="audio/*" style="display:none"></label>'+
+    '<button id="fgo" style="'+b+';border:0;background:#1f8f4e;opacity:.45" disabled>3. Mulai</button>');
   $('fglb').onchange=async ev=>{const f=ev.target.files[0];if(!f)return;
     try{PICK.glb=await readAs(f,'readAsArrayBuffer');$('l1').firstChild.textContent='✓ '+f.name;$('fgo').disabled=false;$('fgo').style.opacity=1;}catch(err){toast('Gagal membaca file.',3000);}};
-  $('fimg').onchange=async ev=>{const f=ev.target.files[0];if(!f)return;
-    try{PICK.img=await readAs(f,'readAsDataURL');$('l2').firstChild.textContent='✓ '+f.name;}catch(err){toast('Gagal membaca file.',3000);}};
   $('faud').onchange=async ev=>{const f=ev.target.files[0];if(!f)return;
-    try{PICK.audio=await readAs(f,'readAsDataURL');$('l3').firstChild.textContent='✓ '+f.name;}catch(err){toast('Gagal membaca audio.',3000);}};
+    try{PICK.audio=await readAs(f,'readAsDataURL');$('l2').firstChild.textContent='✓ '+f.name;}catch(err){toast('Gagal membaca audio.',3000);}};
   $('fgo').onclick=()=>{
     $('lerr').style.display='none';$('lbar').style.width='0';$('loader').querySelector('.t').textContent='Memuat tiang…';
     init().catch(onInitError);
